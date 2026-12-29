@@ -28,6 +28,12 @@ It only shows information. It never clicks, types or changes a menu. In fights i
 
 **Copy my account** puts your quests, skills, diaries and items on your own clipboard, so that the planner can make a route that fits. It happens only when you press the button, and the plugin sends it nowhere.
 
+## Try it with the test route
+
+No planner? The folder [`demo`](demo/README.md) has a **test route, for demonstration only**. It was planned for a **mock account**: a made up, mid-level ironman with half of the quests done. It is not a real player.
+
+Open [`demo/test-route.txt`](demo/test-route.txt), press **Copy raw file**, and then **Load route from clipboard** in the plugin.
+
 ## Works well with
 
 - [Quest Helper](https://github.com/Zoinkwiz/quest-helper): this plugin leads the route, and Quest Helper can show the steps within a quest, if its version listens to other plugins.

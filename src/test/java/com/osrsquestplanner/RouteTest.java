@@ -12,6 +12,9 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.Random;
 import org.junit.Test;
 
@@ -35,6 +38,19 @@ public class RouteTest
 		refuses(text(visit("Rune Mysteries", "4-1")), "range of steps");
 		refuses(text(visit("Rune Mysteries", "1-2000000000")), "range of steps");
 		refuses(text(visit("Rune Mysteries", "x")), "step number");
+	}
+
+	/** The route in the demo folder, for people without the planner: it loads, says that it is a test, and the plugin knows its steps. */
+	@Test
+	public void theTestRouteLoads() throws Exception
+	{
+		String text = new String(Files.readAllBytes(Paths.get("demo/test-route.txt")), StandardCharsets.UTF_8);
+		RouteFile file = RouteFile.parse(GSON, text.trim());
+		assertTrue(file.name, file.name.startsWith("TEST ROUTE (mock"));
+		assertEquals("made with the quest steps in the plugin", GUIDE.stamp, file.guide);
+		Route route = Route.of(file, GUIDE);
+		assertEquals(file.stops.size(), route.stops());
+		assertTrue("lines: " + route.lines.size(), route.lines.size() > 1000);
 	}
 
 	private static void refuses(String text, String words)
