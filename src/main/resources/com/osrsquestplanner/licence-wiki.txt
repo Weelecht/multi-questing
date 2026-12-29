@@ -1,0 +1,7 @@
+Old School RuneScape Wiki
+
+The quest texts in this plugin come from the Old School RuneScape Wiki, https://oldschool.runescape.wiki, by its many authors. They were shortened and adapted: sentences that help in fights were left out.
+
+Licence: Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported (CC BY-NC-SA 3.0), https://creativecommons.org/licenses/by-nc-sa/3.0/
+
+You may share and adapt the texts if you name the wiki, do not use them commercially, and share them under the same licence.

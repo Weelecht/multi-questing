@@ -1,0 +1,2039 @@
+package com.osrsquestplanner;
+
+import static com.osrsquestplanner.TestData.text;
+import static com.osrsquestplanner.TestData.visit;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.AdditionalMatchers.not;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.inject.Guice;
+import com.google.inject.Injector;
+import java.awt.Dimension;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.stream.Collectors;
+import javax.imageio.ImageIO;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import net.runelite.api.Client;
+import net.runelite.api.EnumComposition;
+import net.runelite.api.EnumID;
+import net.runelite.api.GameState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.Player;
+import net.runelite.api.Quest;
+import net.runelite.api.WorldType;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.ItemDespawned;
+import net.runelite.api.events.ItemSpawned;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.PluginMessage;
+import net.runelite.client.events.RuneScapeProfileChanged;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.input.KeyManager;
+import net.runelite.client.input.MouseManager;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.slf4j.LoggerFactory;
+
+/** The whole plugin with a stand-in for the game: RuneLite is not started. */
+public class PluginTest
+{
+	private static final int RUNE_MYSTERIES = 63;
+
+	private final Client client = mock(Client.class);
+	private final EventBus bus = new EventBus();
+	private final PluginManager plugins = mock(PluginManager.class);
+	private final ConfigManager settings = mock(ConfigManager.class);
+	private final PlannerRouteConfig config = mock(PlannerRouteConfig.class, CALLS_REAL_METHODS);
+	private final ItemManager items = mock(ItemManager.class);
+	private final ClientToolbar toolbar = mock(ClientToolbar.class);
+	private final MouseManager mouse = mock(MouseManager.class);
+	private final Map<String, String> saved = new HashMap<>();
+	private final Map<String, String> general = new HashMap<>();
+	private final ListAppender<ILoggingEvent> log = new ListAppender<>();
+	private final Map<Integer, Integer> numbers = new HashMap<>();
+	private final List<PluginMessage> sent = new ArrayList<>();
+	private final int[] questState = {1};
+	private String account = "one";
+	private Injector injector;
+	private PlannerRoutePlugin plugin;
+
+	@Subscribe
+	public void onPluginMessage(PluginMessage m)
+	{
+		sent.add(m);
+	}
+
+	@Before
+	public void start() throws Exception
+	{
+		ClientThread clientThread = mock(ClientThread.class);
+		doAnswer(i ->
+		{
+			((Runnable) i.getArgument(0)).run();
+			return null;
+		}).when(clientThread).invoke(any(Runnable.class));
+		ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
+		doAnswer(i ->
+		{
+			((Runnable) i.getArgument(0)).run();
+			return null;
+		}).when(executor).execute(any());
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getVarpValue(anyInt())).thenAnswer(i -> numbers.getOrDefault((int) i.getArgument(0), 0));
+		when(client.getIntStack()).thenReturn(questState);
+		when(client.getRealSkillLevel(any())).thenReturn(1);
+		when(client.getWorldType()).thenReturn(EnumSet.of(WorldType.MEMBERS));
+		when(settings.getConfig(PlannerRouteConfig.class)).thenReturn(config);
+		when(settings.getRSProfileKey()).thenAnswer(i -> account);
+		when(settings.getRSProfileConfiguration(anyString(), anyString())).thenAnswer(i -> saved.get(account + "." + i.getArgument(1)));
+		doAnswer(i -> saved.put(account + "." + i.getArgument(1), i.getArgument(2))).when(settings).setRSProfileConfiguration(anyString(), anyString(), any());
+		doAnswer(i -> saved.remove(account + "." + i.getArgument(1))).when(settings).unsetRSProfileConfiguration(anyString(), anyString());
+		when(settings.getConfiguration(anyString(), anyString())).thenAnswer(i -> general.get((String) i.getArgument(1)));
+		doAnswer(i -> general.put(i.getArgument(1), i.getArgument(2))).when(settings).setConfiguration(anyString(), anyString(), anyString());
+		doAnswer(i -> general.remove((String) i.getArgument(1))).when(settings).unsetConfiguration(anyString(), anyString());
+		log.start();
+		((Logger) LoggerFactory.getLogger("com.osrsquestplanner")).setLevel(Level.DEBUG);
+		((Logger) LoggerFactory.getLogger("com.osrsquestplanner")).addAppender(log);
+		bus.register(this);
+
+		plugin = new PlannerRoutePlugin();
+		injector = Guice.createInjector(b ->
+		{
+			b.bind(PlannerRoutePlugin.class).toInstance(plugin);
+			b.install(plugin);
+			b.bind(Client.class).toInstance(client);
+			b.bind(ClientThread.class).toInstance(clientThread);
+			b.bind(ConfigManager.class).toInstance(settings);
+			b.bind(Gson.class).toInstance(new Gson());
+			b.bind(ClientToolbar.class).toInstance(toolbar);
+			b.bind(OverlayManager.class).toInstance(mock(OverlayManager.class));
+			b.bind(ItemManager.class).toInstance(items);
+			b.bind(ScheduledExecutorService.class).toInstance(executor);
+			b.bind(EventBus.class).toInstance(bus);
+			b.bind(PluginManager.class).toInstance(plugins);
+			b.bind(KeyManager.class).toInstance(mock(KeyManager.class));
+			b.bind(MouseManager.class).toInstance(mouse);
+			b.bind(WorldMapPointManager.class).toInstance(mock(WorldMapPointManager.class));
+		});
+		SwingUtilities.invokeAndWait(net.runelite.client.ui.laf.RuneLiteLAF::setup);
+		SwingUtilities.invokeAndWait(plugin::startUp);
+		bus.register(plugin);
+	}
+
+	@After
+	public void onlyOurOwnSettings()
+	{
+		((Logger) LoggerFactory.getLogger("com.osrsquestplanner")).detachAppender(log);
+		verify(settings, never()).setConfiguration(not(eq(PlannerRouteConfig.GROUP)), anyString(), anyString());
+		verify(settings, never()).unsetConfiguration(not(eq(PlannerRouteConfig.GROUP)), anyString());
+		verify(settings, never()).setRSProfileConfiguration(not(eq(PlannerRouteConfig.GROUP)), anyString(), any());
+	}
+
+	private List<String> logged()
+	{
+		return log.list.stream().map(ILoggingEvent::getFormattedMessage).collect(Collectors.toList());
+	}
+
+	private void assertLogged(String part)
+	{
+		assertTrue("not in the log: " + part + "\n" + String.join("\n", logged()), logged().stream().anyMatch(m -> m.contains(part)));
+	}
+
+	private void install(String... names)
+	{
+		List<Plugin> list = Arrays.stream(names).map(n ->
+		{
+			Plugin p = mock(Plugin.class);
+			when(p.getName()).thenReturn(n);
+			return p;
+		}).collect(Collectors.toList());
+		when(plugins.getPlugins()).thenReturn(list);
+		when(plugins.isPluginActive(any())).thenReturn(true);
+	}
+
+	private void load(String[]... visits) throws Exception
+	{
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(text(visits)));
+	}
+
+	private void ticks(int n)
+	{
+		for (int i = 0; i < n; i++)
+		{
+			bus.post(new GameTick());
+		}
+	}
+
+	private List<String> sent(String namespace, String name)
+	{
+		return sent.stream().filter(m -> m.getNamespace().equals(namespace) && m.getName().equals(name) && !settingsOnly(m)).map(m -> String.valueOf(m.getData().get("quest"))).collect(Collectors.toList());
+	}
+
+	/** Such a message changes no path. */
+	private static boolean settingsOnly(PluginMessage m)
+	{
+		return m.getName().equals("path") && m.getData().containsKey("config") && !m.getData().containsKey("target");
+	}
+
+	private void questHelperSays(String quest)
+	{
+		Map<String, Object> data = new HashMap<>();
+		if (quest != null)
+		{
+			data.put("quest", quest);
+		}
+		bus.post(new PluginMessage("questhelper", "selected", data));
+	}
+
+	private PlannerRoutePanel panel()
+	{
+		org.mockito.ArgumentCaptor<NavigationButton> b = org.mockito.ArgumentCaptor.forClass(NavigationButton.class);
+		verify(toolbar).addNavigation(b.capture());
+		return (PlannerRoutePanel) b.getValue().getPanel();
+	}
+
+	@Test
+	public void worksWithoutAnyOtherPlugin() throws Exception
+	{
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(20);
+		assertTrue("sent something: " + sent, sent.isEmpty());
+		assertFalse(plugin.shown().lead.helper);
+		assertFalse(plugin.shown().lead.silent);
+		numbers.put(RUNE_MYSTERIES, 1);
+		ticks(2);
+		assertEquals(2, plugin.tracker().current().step.n);
+	}
+
+	@Test
+	public void leadsQuestHelper() throws Exception
+	{
+		install("Quest Helper");
+		load(visit("Rune Mysteries", "1"), visit("Cook's Assistant", "1"));
+		ticks(Conductor.SETTLE + 1);
+		assertEquals(Arrays.asList("Rune Mysteries"), sent("questhelper", "start"));
+		assertEquals("Planner Route", sent.get(0).getData().get("source"));
+		questHelperSays("Rune Mysteries");
+		ticks(1);
+		assertTrue(plugin.shown().lead.helper);
+		assertFalse(plugin.shown().ours());
+		numbers.put(RUNE_MYSTERIES, 1);
+		ticks(3);
+		assertEquals(Arrays.asList("Rune Mysteries", "Cook's Assistant"), sent("questhelper", "start"));
+		questHelperSays("Dragon Slayer I");
+		ticks(3);
+		assertTrue(plugin.shown().lead.paused);
+		assertEquals(2, sent("questhelper", "start").size());
+	}
+
+	@Test
+	public void fallsBackWhenQuestHelperDoesNotListen() throws Exception
+	{
+		install("Quest Helper");
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(Conductor.SETTLE + Conductor.PATIENCE + 2);
+		assertTrue(plugin.shown().lead.silent);
+		assertTrue(plugin.shown().ours());
+		assertEquals(1, sent("questhelper", "start").size());
+	}
+
+	@Test
+	public void asksShortestPathAndClearsIt() throws Exception
+	{
+		install("Shortest Path");
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(3);
+		assertEquals(1, sent("shortestpath", "path").size());
+		assertEquals(0, sent("shortestpath", "clear").size());
+		numbers.put(RUNE_MYSTERIES, 1);
+		// Two to see it, and some to wait for the ways with and without a teleport, that nobody answers here.
+		ticks(5);
+		assertEquals(2, sent("shortestpath", "path").size());
+		assertEquals(1, sent("shortestpath", "clear").size());
+	}
+
+	/** The red part is about the step on screen, not about the quest as a whole. */
+	@Test
+	public void showsMonstersOnlyWhereTheyAre() throws Exception
+	{
+		load(visit("Dragon Slayer I", "10-16"), visit("Dragon Slayer I", "27-28"));
+		ticks(1);
+		boolean quiet = false;
+		boolean elvarg = false;
+		while (true)
+		{
+			Shown s = plugin.shown();
+			Guide.Step step = s.line.step;
+			assertEquals(step == null ? 0 : step.foes.size(), s.foes.size());
+			quiet |= s.foes.isEmpty() && !s.fight;
+			elvarg |= step != null && step.n == 28 && s.foes.get(0).name.equals("Elvarg") && s.foes.get(0).must && s.foes.get(0).level == 83;
+			int at = plugin.tracker().position();
+			plugin.page(true);
+			if (plugin.tracker().position() == at)
+			{
+				break;
+			}
+		}
+		assertTrue("a step without monsters shows none", quiet);
+		assertTrue(elvarg);
+	}
+
+	/** Quest Helper takes over a moment after our own path is drawn, for the same place. */
+	@Test
+	public void thePathDoesNotBlinkWhenQuestHelperTakesOver() throws Exception
+	{
+		install("Quest Helper", "Shortest Path");
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(Conductor.SETTLE + 4);
+		assertEquals(1, sent("shortestpath", "path").size());
+		questHelperSays("Rune Mysteries");
+		ticks(6);
+		assertTrue(plugin.shown().lead.helper);
+		assertEquals("the same path", 1, sent("shortestpath", "path").size());
+		assertEquals(0, sent("shortestpath", "clear").size());
+		plugin.page(true);
+		ticks(6);
+		assertEquals("another place, another path", 2, sent("shortestpath", "path").size());
+	}
+
+	/** The box can say "save for 3.3", so 3.3 has to have a page, also while Quest Helper leads. */
+	@Test
+	public void turnsOneStepAtATimeWhileQuestHelperLeads() throws Exception
+	{
+		install("Quest Helper");
+		load(visit("Rune Mysteries", "1-2"), visit("Rune Mysteries", "3-4"), visit("Dwarf Cannon", "1-3"));
+		ticks(Conductor.SETTLE + 1);
+		questHelperSays("Rune Mysteries");
+		ticks(1);
+		assertTrue(plugin.shown().lead.helper);
+		Line first = plugin.tracker().current();
+		questHelperStep(first, 1);
+		ticks(1);
+		assertNotNull("the step Quest Helper is at: it says the rest", plugin.shown().until);
+		List<String> numbers = new ArrayList<>();
+		for (int i = 0; i < 4; i++)
+		{
+			numbers.add(plugin.shown().number);
+			plugin.page(true);
+			if (plugin.tracker().current().quest == first.quest)
+			{
+				assertNull("another step: our own words", plugin.shown().until);
+				ticks(3);
+				assertNull("and it stays so", plugin.shown().until);
+			}
+		}
+		assertEquals(Arrays.asList("1.1", "1.2", "2.1", "2.2"), numbers);
+		assertEquals("3.1", plugin.shown().number);
+		plugin.page(false);
+		assertEquals("back one step too", "2.2", plugin.shown().number);
+		plugin.page(false);
+		plugin.page(false);
+		plugin.page(false);
+		assertEquals("1.1", plugin.shown().number);
+		assertEquals("nothing was ticked", 0, plugin.tracker().count(Tracker.Tick.DONE));
+		assertEquals(Arrays.asList("Rune Mysteries"), sent("questhelper", "start").stream().distinct().filter(q -> q.startsWith("Rune")).collect(Collectors.toList()));
+	}
+
+	/** Looking ahead in the route: Quest Helper is then still at an earlier step, and says so a moment later. */
+	@Test
+	public void aWarningStaysWhenQuestHelperIsElsewhere() throws Exception
+	{
+		install("Quest Helper", "Shortest Path");
+		load(visit("Priest in Peril", "10-12"));
+		ticks(Conductor.SETTLE + 1);
+		while (plugin.tracker().current().step == null)
+		{
+			plugin.page(true);
+		}
+		Line line = plugin.tracker().current();
+		assertEquals(10, line.step.n);
+		assertTrue(line.step.fight);
+		questHelperSays("Priest in Peril");
+		ticks(1);
+		assertTrue(plugin.shown().lead.helper);
+		assertTrue("the warning is there", plugin.shown().fight);
+		int foes = plugin.shown().foes.size();
+		questHelperStep(line, 1);
+		ticks(3);
+		assertTrue("the warning stays", plugin.shown().fight);
+		assertEquals(foes, plugin.shown().foes.size());
+		// A step of this part counts as well, and never takes the warning of the step in the box away.
+		when(config.advance()).thenReturn(false);
+		questHelperStep(line, 12);
+		ticks(3);
+		assertTrue("the warning stays", plugin.shown().fight);
+		assertTrue(plugin.shown().foes.containsAll(line.step.foes));
+		assertTrue(plugin.shown().foes.containsAll(line.quest.step(12).foes));
+		// The route follows, but leaves a fight behind only when Quest Helper stays at the later step.
+		when(config.advance()).thenReturn(true);
+		questHelperStep(line, 11);
+		ticks(StepWatch.STEADY + 1);
+		assertEquals(10, plugin.tracker().current().step.n);
+		ticks(StepWatch.CERTAIN);
+		assertEquals(11, plugin.tracker().current().step.n);
+	}
+
+	/** The whole way, with the game's own windows: talk to someone, and the route goes on. */
+	@Test
+	public void movesOnAfterATalk() throws Exception
+	{
+		Guide.Quest quest = null;
+		int n = 0;
+		for (Guide.Quest q : TestData.GUIDE.quests())
+		{
+			for (int i = 1; i < q.steps() && n == 0; i++)
+			{
+				Guide.Step a = q.step(i);
+				Guide.Step b = q.step(i + 1);
+				if (a != null && b != null && a.npc != null && a.chat.isEmpty() && a.later && !a.fight && a.foes.isEmpty() && a.text.equals("Talk to " + a.npc + "."))
+				{
+					quest = q;
+					n = i;
+				}
+			}
+		}
+		assertNotNull(quest);
+		load(visit(quest.name, n + "-" + (n + 1)));
+		ticks(3);
+		assertEquals(n, plugin.tracker().current().step.n);
+		Widget name = mock(Widget.class);
+		when(name.getText()).thenReturn(quest.step(n).npc);
+		when(client.getWidget(InterfaceID.ChatLeft.NAME)).thenReturn(name);
+		ticks(2);
+		assertEquals("still talking", n, plugin.tracker().current().step.n);
+		when(client.getWidget(InterfaceID.ChatLeft.NAME)).thenReturn(null);
+		ticks(5);
+		assertEquals(n + 1, plugin.tracker().current().step.n);
+		assertLogged("you talked to");
+	}
+
+	/** Quest Helper shows this step of ours. */
+	private void questHelperStep(Line line, int n)
+	{
+		line.quest.seen.put(StepWatch.key("Made up " + n), new int[]{n, n, 1});
+		Map<String, Object> data = new HashMap<>();
+		data.put("text", "Made up " + n);
+		bus.post(new PluginMessage("plannerroute", "questHelperStep", data));
+	}
+
+	/** The top of the box is always one line, so that the buttons under it stay in place. */
+	@Test
+	public void numbersTheStepsAndKeepsTheTopToOneLine() throws Exception
+	{
+		load(visit("Rune Mysteries", "1-4"), visit("Cook's Assistant", "1-2"));
+		ticks(1);
+		String first = plugin.shown().number;
+		plugin.page(true);
+		assertEquals("1." + (Integer.parseInt(first.substring(2)) + 1), plugin.shown().number);
+		while (plugin.tracker().current().stop == 0)
+		{
+			plugin.page(true);
+		}
+		assertEquals("2.1", plugin.shown().number);
+		assertEquals(2, plugin.shown().stops);
+		assertTrue(plugin.shown().stop, plugin.shown().stop.startsWith("Stop 2 of 2: Place 2"));
+		Graphics2D g = new BufferedImage(260, 420, BufferedImage.TYPE_INT_ARGB).createGraphics();
+		HeaderRow small = new HeaderRow("1.1: Travel", java.awt.Color.WHITE, "of 865", java.awt.Color.WHITE);
+		HeaderRow large = new HeaderRow("865.12: Recipe for Disaster/Freeing the Mountain Dwarf and much more than fits", java.awt.Color.WHITE, "of 865", java.awt.Color.WHITE);
+		small.setPreferredSize(new Dimension(232, 0));
+		large.setPreferredSize(new Dimension(232, 0));
+		assertEquals(small.render(g), large.render(g));
+		String cut = HeaderRow.fit("865.12: Recipe for Disaster/Freeing the Mountain Dwarf and much more than fits", g.getFontMetrics(), 232);
+		assertTrue(cut, cut.startsWith("865.12: Recipe") && cut.endsWith("...") && g.getFontMetrics().stringWidth(cut) <= 232);
+	}
+
+	/** The Skip button in the side panel. While Quest Helper leads, the whole part goes. */
+	@Test
+	public void skipGoesToTheNextStep() throws Exception
+	{
+		load(visit("Rune Mysteries", "1-4"), visit("Cook's Assistant", "1"));
+		ticks(1);
+		int before = plugin.tracker().position();
+		plugin.new Actions().skip();
+		assertEquals(before + 1, plugin.tracker().position());
+		assertEquals(Tracker.Tick.SKIPPED, plugin.tracker().tick(before));
+		install("Quest Helper");
+		ticks(Conductor.SETTLE + 1);
+		questHelperSays("Rune Mysteries");
+		ticks(1);
+		assertTrue(plugin.shown().lead.helper);
+		plugin.new Actions().skip();
+		assertEquals("Cook's Assistant", plugin.tracker().current().title);
+	}
+
+	/** Forwards and back, by what the box shows: a line, or a whole part of a quest while Quest Helper leads. Nothing gets ticked. */
+	@Test
+	public void theArrowsTurnThePages() throws Exception
+	{
+		load(visit("Rune Mysteries", "1-4"), visit("Cook's Assistant", "1"));
+		install("Shortest Path");
+		ticks(1);
+		int before = plugin.tracker().position();
+		int lines = plugin.tracker().route.lines.size();
+		StepOverlay overlay = plugin.box();
+		Graphics2D g = new BufferedImage(260, 420, BufferedImage.TYPE_INT_ARGB).createGraphics();
+		overlay.render(g);
+		java.awt.Rectangle forward = overlay.buttons().button(StepOverlay.FORWARD);
+		java.awt.Rectangle back = overlay.buttons().button(StepOverlay.BACK);
+		verify(mouse).registerMouseListener(overlay.mouse);
+		assertTrue("in this order", back.getMaxX() < forward.x);
+		assertEquals("on one line", back.y, forward.y);
+		assertEquals("of one width", back.width, forward.width);
+		assertTrue("inside the box", forward.getMaxX() <= 240);
+		net.runelite.api.Menu menu = mock(net.runelite.api.Menu.class);
+		when(menu.getMenuEntries()).thenReturn(new net.runelite.api.MenuEntry[0]);
+		when(client.getMenu()).thenReturn(menu);
+		when(client.getMouseCanvasPosition()).thenReturn(new net.runelite.api.Point((int) forward.getCenterX(), (int) forward.getCenterY()));
+		overlay.render(g);
+		assertFalse("a window of the game lies over it", press((int) forward.getCenterX(), (int) forward.getCenterY()));
+		click(overlay, g, StepOverlay.FORWARD);
+		assertEquals(before + 1, plugin.tracker().position());
+		ticks(5);
+		assertEquals("it stays there", before + 1, plugin.tracker().position());
+		overlay.render(g);
+		assertEquals("the buttons stay under the mouse", forward, overlay.buttons().button(StepOverlay.FORWARD));
+		click(overlay, g, StepOverlay.BACK);
+		click(overlay, g, StepOverlay.BACK);
+		assertEquals("not before the first", before, plugin.tracker().position());
+		install("Quest Helper");
+		ticks(Conductor.SETTLE + 1);
+		questHelperSays("Rune Mysteries");
+		ticks(1);
+		assertTrue(plugin.shown().lead.helper);
+		click(overlay, g, StepOverlay.FORWARD);
+		assertEquals("one step, also now", before + 1, plugin.tracker().position());
+		while (plugin.tracker().current().title.equals("Rune Mysteries"))
+		{
+			click(overlay, g, StepOverlay.FORWARD);
+		}
+		questHelperSays("Cook's Assistant");
+		ticks(1);
+		for (int i = 0; i < 10; i++)
+		{
+			click(overlay, g, StepOverlay.FORWARD);
+		}
+		assertEquals("not past the last", lines - 1, plugin.tracker().position());
+		click(overlay, g, StepOverlay.BACK);
+		assertEquals(lines - 2, plugin.tracker().position());
+		assertEquals("nothing is ticked", lines, plugin.tracker().count(Tracker.Tick.OPEN));
+	}
+
+	/** Move the mouse to a button of the box and press it. */
+	private void click(StepOverlay overlay, Graphics2D g, String name)
+	{
+		net.runelite.api.MenuEntry walk = mock(net.runelite.api.MenuEntry.class);
+		when(walk.getType()).thenReturn(net.runelite.api.MenuAction.WALK);
+		net.runelite.api.Menu menu = mock(net.runelite.api.Menu.class);
+		when(menu.getMenuEntries()).thenReturn(new net.runelite.api.MenuEntry[]{walk});
+		when(client.getMenu()).thenReturn(menu);
+		overlay.render(g);
+		java.awt.Rectangle b = overlay.buttons().button(name);
+		when(client.getMouseCanvasPosition()).thenReturn(new net.runelite.api.Point((int) b.getCenterX(), (int) b.getCenterY()));
+		overlay.render(g);
+		assertTrue(name, press((int) b.getCenterX(), (int) b.getCenterY()));
+	}
+
+	/** @return whether the click was kept from the game */
+	private boolean press(int x, int y)
+	{
+		return plugin.box().mouse.mousePressed(new java.awt.event.MouseEvent(new JPanel(), java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, x, y, 1, false, java.awt.event.MouseEvent.BUTTON1)).isConsumed();
+	}
+
+	/** Quest Helper is at a later step of this part: the next steps are the ones after that one. */
+	@Test
+	public void theNextStepsFollowQuestHelpersStep() throws Exception
+	{
+		install("Shortest Path", "Quest Helper");
+		load(visit("Rune Mysteries", "1-4"), visit("Cook's Assistant", "1-5"));
+		ticks(Conductor.SETTLE + 1);
+		questHelperSays("Rune Mysteries");
+		ticks(1);
+		Line line = plugin.tracker().current();
+		assertTrue(plugin.ahead().signs.stream().anyMatch(s -> s.steps.containsKey(1) && s.steps.get(1).step == line.quest.step(2)));
+		questHelperStep(line, 3);
+		ticks(1);
+		assertTrue(plugin.ahead().signs.stream().anyMatch(s -> s.steps.containsKey(1) && s.steps.get(1).step == line.quest.step(4)));
+		assertTrue("steps that are done are gone", plugin.ahead().signs.stream().noneMatch(s -> s.steps.values().stream().anyMatch(t -> t.step == line.quest.step(2))));
+	}
+
+	private List<WorldPoint> targets()
+	{
+		return sent.stream().filter(m -> m.getNamespace().equals("shortestpath") && m.getName().equals("path")).map(m -> (WorldPoint) m.getData().get("target")).collect(Collectors.toList());
+	}
+
+	/** Quest Helper leads and draws no path itself: ours goes to the step it shows, or to the one in the box when that is somewhere else. */
+	@Test
+	public void thePathComesByItselfWhileQuestHelperLeads() throws Exception
+	{
+		install("Shortest Path", "Quest Helper");
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(Conductor.SETTLE + 1);
+		questHelperSays("Rune Mysteries");
+		ticks(1);
+		assertTrue(plugin.shown().lead.helper);
+		Line line = plugin.tracker().current();
+		List<WorldPoint> to = targets();
+		assertEquals(new WorldPoint(line.spot.x, line.spot.y, line.spot.plane), to.get(to.size() - 1));
+		ticks(5);
+		assertEquals("asked once", to.size(), targets().size());
+		Guide.Step other = null;
+		for (int i = 2; i <= 4 && other == null; i++)
+		{
+			Guide.Step s = line.quest.step(i);
+			other = s.spot() != null && s.spot().distance(line.spot) > 0 ? s : null;
+		}
+		assertNotNull(other);
+		questHelperStep(line, other.n);
+		ticks(5);
+		assertEquals(to.size() + 1, targets().size());
+		assertEquals(new WorldPoint(other.spot().x, other.spot().y, other.spot().plane), targets().get(to.size()));
+		// It draws its own now: ours goes, and Quest Helper is asked again.
+		general.put("useShortestPath", "true");
+		ticks(3);
+		assertEquals(to.size() + 1, targets().size());
+		assertTrue(sent("shortestpath", "clear").size() > 0);
+		general.clear();
+	}
+
+	private static Line stepAt(int x, int y, boolean exact, Line.Kind kind)
+	{
+		return new Line(kind, 0, 0, "Made up", "Made up", new Spot(x, y, 0, exact, null, null), "made up");
+	}
+
+	@Test
+	public void signsForTheNextSteps()
+	{
+		Line now = stepAt(3200, 3200, true, Line.Kind.STEP);
+		Line none = new Line(Line.Kind.TRAIN, 0, 0, "Train", "Train", null, "train");
+		Ahead a = Ahead.of(now, Arrays.asList(stepAt(3210, 3200, true, Line.Kind.PICKUP), stepAt(3211, 3201, true, Line.Kind.STEP), none, stepAt(3230, 3200, false, Line.Kind.STEP), stepAt(3210, 3200, true, Line.Kind.STEP)), new Spot(3200, 3200, 0), 15);
+		assertEquals(Arrays.asList("1-2,5", "4"), a.signs.stream().map(s -> Ahead.label(s.steps.keySet())).collect(Collectors.toList()));
+		assertEquals(Line.Kind.PICKUP, a.signs.get(0).kind);
+		assertEquals(3, a.legs.size());
+		assertTrue(a.legs.get(0).first && a.legs.get(0).exact());
+		assertFalse(a.legs.get(1).first || a.legs.get(1).exact());
+	}
+
+	@Test
+	public void theNextStepsAreOnTheMinimapWithTheWayBetweenThem() throws Exception
+	{
+		install("Shortest Path");
+		load(visit("Cook's Assistant", "1-5"), visit("Rune Mysteries", "1-4"));
+		ticks(1);
+		assertTrue("the overlays draw what the plugin found", field("scene").get(plugin) == injector.getInstance(Scene.class));
+		int most = plugin.ahead().signs.stream().mapToInt(s -> s.steps.lastKey()).max().orElse(0);
+		assertTrue("up to 5: " + most, most > 0 && most <= 5);
+		when(config.ahead()).thenReturn(2);
+		ticks(1);
+		assertTrue(plugin.ahead().signs.stream().allMatch(s -> s.steps.lastKey() <= 2));
+		when(config.ahead()).thenReturn(0);
+		ticks(1);
+		assertTrue(plugin.ahead().signs.isEmpty() && plugin.ahead().legs.isEmpty());
+	}
+
+	/** Draws the minimap for real and looks at the colours: north is up, 4 pixels to a square, the middle at 100, 100. */
+	@Test
+	public void drawsTheNextStepsOnTheMinimap() throws Exception
+	{
+		install("Shortest Path");
+		load(visit("Cook's Assistant", "1-5"));
+		ticks(1);
+		net.runelite.api.WorldView view = mock(net.runelite.api.WorldView.class);
+		when(view.getId()).thenReturn(net.runelite.api.WorldView.TOPLEVEL);
+		when(view.getBaseX()).thenReturn(3150);
+		when(view.getBaseY()).thenReturn(3150);
+		when(client.getTopLevelWorldView()).thenReturn(view);
+		when(client.getMinimapZoom()).thenReturn(4.0);
+		net.runelite.api.CameraFocusableEntity focus = mock(net.runelite.api.CameraFocusableEntity.class);
+		when(focus.getCameraFocus()).thenReturn(new net.runelite.api.coords.LocalPoint(50 * 128 + 64, 50 * 128 + 64, net.runelite.api.WorldView.TOPLEVEL));
+		when(client.getCameraFocusEntity()).thenReturn(focus);
+		Widget map = mock(Widget.class);
+		when(map.getCanvasLocation()).thenReturn(new net.runelite.api.Point(0, 0));
+		when(map.getWidth()).thenReturn(200);
+		when(map.getHeight()).thenReturn(200);
+		when(client.getWidget(any(net.runelite.api.widgets.WidgetInfo.class))).thenReturn(map);
+		when(client.getWidget(anyInt())).thenReturn(map);
+		Spot here = new Spot(3200, 3200, 0);
+		Line now = stepAt(3200, 3200, true, Line.Kind.STEP);
+		set("here", here);
+		set("ahead", Ahead.of(now, Arrays.asList(stepAt(3210, 3200, true, Line.Kind.STEP), stepAt(3200, 3900, true, Line.Kind.PICKUP), stepAt(3190, 3200, false, Line.Kind.STEP)), here, 15));
+		Walks walks = (Walks) field("walks").get(plugin);
+		walks.want(plugin.ahead().legs, here, false);
+		Map<String, Object> data = new HashMap<>();
+		data.put("id", walkId(plugin.ahead().legs.get(0)));
+		data.put("reached", true);
+		data.put("reason", "TARGET_REACHED");
+		List<WorldPoint> squares = new ArrayList<>();
+		for (int x = 3200; x <= 3210; x++)
+		{
+			squares.add(new WorldPoint(x, 3200, 0));
+		}
+		squares.add(new WorldPoint(9000, 9000, 0));
+		data.put("path", squares);
+		bus.post(new PluginMessage("shortestpath", "result", data));
+		walks.want(plugin.ahead().legs, here, false);
+		assertFalse("the first walk is known", plugin.walk(plugin.ahead().legs.get(0)).isEmpty());
+		BufferedImage picture = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = picture.createGraphics();
+		injector.getInstance(MinimapOverlay.class).render(g);
+		assertTrue("blue sign to the east", has(picture, 130, 90, 150, 110, 0x243b8a));
+		assertTrue("yellow way to it", has(picture, 108, 96, 128, 104, 0xffd84a));
+		assertTrue("pale sign to the west, because it is approximate", has(picture, 50, 90, 70, 110, 0xdfe4f4));
+		assertTrue("a sign at the north edge for a place far away", painted(picture, 90, 28, 110, 48));
+		assertTrue("no words when the mouse is elsewhere", tips().isEmpty());
+		when(client.getMouseCanvasPosition()).thenReturn(new net.runelite.api.Point(140, 100));
+		injector.getInstance(MinimapOverlay.class).render(new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB).createGraphics());
+		assertEquals(1, tips().size());
+		assertTrue(tips().get(0), tips().get(0).contains("Made up") && tips().get(0).contains("10 tiles east"));
+		when(client.getMouseCanvasPosition()).thenReturn(null);
+		assertFalse("nothing outside the round map", painted(picture, 0, 0, 200, 24) || painted(picture, 176, 0, 200, 200) || painted(picture, 0, 0, 24, 200));
+		when(view.isInstance()).thenReturn(false);
+		when(config.minimap()).thenReturn(false);
+		BufferedImage empty = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
+		injector.getInstance(MinimapOverlay.class).render(empty.createGraphics());
+		assertFalse("switched off", painted(empty, 0, 0, 200, 200));
+	}
+
+	/** The big map: 600 by 400 at 50, 40, two pixels to a square, 3200, 3200 in the middle. */
+	@Test
+	public void drawsTheNextStepsOnTheWorldMap() throws Exception
+	{
+		install("Shortest Path");
+		load(visit("Cook's Assistant", "1-5"));
+		ticks(1);
+		net.runelite.api.worldmap.WorldMapData data = mock(net.runelite.api.worldmap.WorldMapData.class);
+		when(data.surfaceContainsPosition(anyInt(), anyInt())).thenAnswer(i -> (int) i.getArgument(1) < 5000);
+		net.runelite.api.worldmap.WorldMap map = mock(net.runelite.api.worldmap.WorldMap.class);
+		when(map.getWorldMapData()).thenReturn(data);
+		when(map.getWorldMapZoom()).thenReturn(2f);
+		when(map.getWorldMapPosition()).thenReturn(new net.runelite.api.Point(3200, 3200));
+		when(client.getWorldMap()).thenReturn(map);
+		when(client.getCanvasWidth()).thenReturn(700);
+		when(client.getCanvasHeight()).thenReturn(500);
+		Widget box = mock(Widget.class);
+		when(box.getBounds()).thenReturn(new java.awt.Rectangle(50, 40, 600, 400));
+		when(client.getWidget(anyInt())).thenReturn(null);
+		when(client.getWidget(net.runelite.api.gameval.InterfaceID.Worldmap.MAP_CONTAINER)).thenReturn(box);
+		when(client.getMouseCanvasPosition()).thenReturn(new net.runelite.api.Point(0, 0));
+		Spot here = new Spot(3200, 3200, 0);
+		// To the east, far to the north, approximate to the west, a cave that is not on this map, and a cave with its way in to the south.
+		Line deep = new Line(Line.Kind.STEP, 0, 0, "Made up", "Made up", new Spot(3200, 9500, 0, true, null, new int[]{3200, 3140}), "deep");
+		set("here", here);
+		set("ahead", Ahead.of(stepAt(3200, 3200, true, Line.Kind.STEP), Arrays.asList(stepAt(3280, 3200, true, Line.Kind.STEP), stepAt(3200, 3900, true, Line.Kind.PICKUP),
+			stepAt(3120, 3200, false, Line.Kind.STEP), stepAt(3300, 9500, true, Line.Kind.STEP), deep), here, 15));
+		List<WorldPoint> squares = new ArrayList<>();
+		for (int x = 3200; x <= 3280; x++)
+		{
+			squares.add(new WorldPoint(x, 3200, 0));
+		}
+		Walks walks = (Walks) field("walks").get(plugin);
+		walks.want(plugin.ahead().legs, here, false);
+		Map<String, Object> answer = new HashMap<>();
+		answer.put("id", walkId(plugin.ahead().legs.get(0)));
+		answer.put("reached", true);
+		answer.put("reason", "TARGET_REACHED");
+		answer.put("path", squares);
+		bus.post(new PluginMessage("shortestpath", "result", answer));
+		WorldMapSteps overlay = injector.getInstance(WorldMapSteps.class);
+		assertEquals("only drawn with the map", net.runelite.client.ui.overlay.OverlayLayer.MANUAL, overlay.getLayer());
+		BufferedImage picture = new BufferedImage(700, 500, BufferedImage.TYPE_INT_RGB);
+		overlay.render(picture.createGraphics());
+		// The same place as RuneLite's own marks.
+		java.lang.reflect.Constructor<net.runelite.client.ui.overlay.worldmap.WorldMapOverlay> make = net.runelite.client.ui.overlay.worldmap.WorldMapOverlay.class.getDeclaredConstructor(net.runelite.api.Client.class, WorldMapPointManager.class);
+		make.setAccessible(true);
+		net.runelite.api.Point east = make.newInstance(client, new WorldMapPointManager()).mapWorldPointToGraphicsPoint(new WorldPoint(3280, 3200, 0));
+		assertTrue("blue sign to the east", has(picture, east.getX() - 9, east.getY() - 9, east.getX() + 9, east.getY() + 9, 0x243b8a));
+		assertFalse("and not beside it", has(picture, east.getX() + 14, east.getY() - 30, east.getX() + 60, east.getY() + 30, 0x243b8a));
+		assertTrue("yellow way to it", has(picture, 360, 230, 490, 250, 0xffd84a));
+		assertTrue("pale sign to the west", has(picture, 175, 225, 205, 255, 0xdfe4f4));
+		assertTrue("at the north edge", painted(picture, 335, 40, 365, 75));
+		assertTrue("the way into the cave", has(picture, 335, 345, 365, 375, 0x243b8a));
+		assertFalse("nothing outside the map", painted(picture, 0, 0, 700, 40) || painted(picture, 0, 0, 50, 500) || painted(picture, 650, 0, 700, 500) || painted(picture, 0, 440, 700, 500));
+		when(client.getMouseCanvasPosition()).thenReturn(east);
+		assertFalse("the mouse is not on a sign", pressMap(overlay, east.getX(), east.getY()));
+		Graphics2D again = new BufferedImage(700, 500, BufferedImage.TYPE_INT_RGB).createGraphics();
+		overlay.render(again);
+		assertEquals(1, tips().size());
+		assertTrue(tips().get(0), tips().get(0).contains("80 tiles east"));
+		assertTrue("the click is ours", pressMap(overlay, east.getX(), east.getY()));
+		verify(map).setWorldMapPositionTarget(new WorldPoint(3280, 3200, 0));
+		assertFalse("beside it the click is the game's", pressMap(overlay, east.getX() + 40, east.getY()));
+		// The cave: the map moves to its way in.
+		when(client.getMouseCanvasPosition()).thenReturn(new net.runelite.api.Point(351, 361));
+		overlay.render(again);
+		assertTrue(pressMap(overlay, 351, 361));
+		verify(map).setWorldMapPositionTarget(new WorldPoint(3200, 3140, 0));
+		assertTrue(tips().get(1), tips().get(1).contains("way in"));
+		Thread.sleep(250);
+		assertFalse("the map was closed", pressMap(overlay, 351, 361));
+		when(config.worldMap()).thenReturn(false);
+		BufferedImage empty = new BufferedImage(700, 500, BufferedImage.TYPE_INT_RGB);
+		overlay.render(empty.createGraphics());
+		assertFalse("switched off", painted(empty, 0, 0, 700, 500));
+	}
+
+	private List<String> tips()
+	{
+		return injector.getInstance(net.runelite.client.ui.overlay.tooltip.TooltipManager.class).getTooltips().stream().map(net.runelite.client.ui.overlay.tooltip.Tooltip::getText).collect(Collectors.toList());
+	}
+
+	private static boolean pressMap(WorldMapSteps overlay, int x, int y)
+	{
+		return overlay.mouse.mousePressed(new java.awt.event.MouseEvent(new JPanel(), java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, x, y, 1, false, java.awt.event.MouseEvent.BUTTON1)).isConsumed();
+	}
+
+	private static java.lang.reflect.Field field(String name) throws Exception
+	{
+		java.lang.reflect.Field f = PlannerRoutePlugin.class.getDeclaredField(name);
+		f.setAccessible(true);
+		return f;
+	}
+
+	private void set(String name, Object value) throws Exception
+	{
+		field(name).set(plugin, value);
+	}
+
+	private static boolean has(BufferedImage i, int x1, int y1, int x2, int y2, int colour)
+	{
+		for (int x = x1; x < x2; x++)
+		{
+			for (int y = y1; y < y2; y++)
+			{
+				if ((i.getRGB(x, y) & 0xffffff) == colour)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private static boolean painted(BufferedImage i, int x1, int y1, int x2, int y2)
+	{
+		for (int x = x1; x < x2; x++)
+		{
+			for (int y = y1; y < y2; y++)
+			{
+				if ((i.getRGB(x, y) & 0xffffff) != 0)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	@Test
+	public void asksForEachWalkOnce() throws Exception
+	{
+		install("Shortest Path");
+		Walks walks = injector.getInstance(Walks.class);
+		com.osrsquestplanner.connect.ShortestPathConnection link = injector.getInstance(com.osrsquestplanner.connect.ShortestPathConnection.class);
+		Spot here = new Spot(3200, 3200, 0);
+		List<Ahead.Leg> legs = Ahead.of(stepAt(3200, 3200, true, Line.Kind.STEP), Arrays.asList(stepAt(3210, 3200, true, Line.Kind.STEP), stepAt(3220, 3200, true, Line.Kind.STEP)), here, 15).legs;
+		walks.want(legs, here, false);
+		walks.want(legs, here, false);
+		assertEquals("all at once, and each once", 2, sent("shortestpath", "query").size());
+		answer(link, 0, "CANCELLED", false);
+		walks.heard();
+		assertEquals("asked again right away", 3, sent("shortestpath", "query").size());
+		answer(link, 2, "TARGET_REACHED", true);
+		walks.heard();
+		assertEquals(2, walks.of(legs.get(0)).size());
+		answer(link, 1, "SEARCH_EXHAUSTED", false);
+		walks.heard();
+		for (int i = 0; i < 40; i++)
+		{
+			walks.tick();
+			walks.want(legs, here, false);
+		}
+		assertEquals("no way is an answer too", 3, sent("shortestpath", "query").size());
+		assertTrue(walks.of(legs.get(1)).isEmpty());
+		for (int i = 0; i < 20; i++)
+		{
+			walks.tick();
+		}
+		assertEquals("but not for ever", 4, sent("shortestpath", "query").size());
+		answer(link, 3, "ERROR", false);
+		walks.heard();
+		assertEquals("a failure is not repeated at once", 4, sent("shortestpath", "query").size());
+	}
+
+	/** Shortest Path as it really works: a new path on screen cancels every question that waits, and answers come later. */
+	private class TheirPaths
+	{
+		private final com.osrsquestplanner.connect.ShortestPathConnection link = injector.getInstance(com.osrsquestplanner.connect.ShortestPathConnection.class);
+		private final List<Map<String, Object>> waiting = new ArrayList<>();
+		private int seen;
+
+		/** Take in what was sent, in order. */
+		private void read()
+		{
+			for (; seen < sent.size(); seen++)
+			{
+				PluginMessage m = sent.get(seen);
+				if (m.getNamespace().equals("shortestpath") && m.getName().equals("path") && !settingsOnly(m))
+				{
+					List<Map<String, Object>> gone = new ArrayList<>(waiting);
+					waiting.clear();
+					gone.forEach(q -> say(q, "CANCELLED", false));
+				}
+				else if (m.getNamespace().equals("shortestpath") && m.getName().equals("query"))
+				{
+					waiting.add(m.getData());
+				}
+			}
+		}
+
+		private void answer()
+		{
+			// Questions that leave out other teleports come after the answers to these.
+			for (read(); !waiting.isEmpty(); read())
+			{
+				List<Map<String, Object>> now = new ArrayList<>(waiting);
+				waiting.clear();
+				now.forEach(q -> say(q, "TARGET_REACHED", true));
+			}
+		}
+
+		private void say(Map<String, Object> q, String reason, boolean reached)
+		{
+			Map<String, Object> data = new HashMap<>();
+			data.put("id", q.get("id"));
+			data.put("reached", reached);
+			data.put("reason", reason);
+			data.put("path", reached ? Arrays.asList(q.get("start"), q.get("target")) : new ArrayList<>());
+			bus.post(new PluginMessage("shortestpath", "result", data));
+		}
+	}
+
+	private long missing()
+	{
+		return plugin.ahead().legs.stream().filter(l -> plugin.walk(l).isEmpty()).count();
+	}
+
+	/** Turning pages quickly, over and over: when it stops, every way is there right after the answers. */
+	@Test
+	public void theWaysAreThereAfterTurningManyPages() throws Exception
+	{
+		install("Shortest Path");
+		load(visit("Cook's Assistant", "1-5"), visit("Rune Mysteries", "1-4"), visit("Romeo & Juliet", "1-6"), visit("Dwarf Cannon", "1-10"));
+		TheirPaths theirs = new TheirPaths();
+		ticks(1);
+		theirs.read();
+		for (int i = 0; i < 60; i++)
+		{
+			plugin.page(i % 12 < 6);
+			theirs.read();
+			if (i % 3 == 0)
+			{
+				ticks(1);
+				theirs.read();
+			}
+		}
+		assertTrue("there are ways to draw", plugin.ahead().legs.size() > 1);
+		theirs.answer();
+		assertEquals("all of them, at once", 0, missing());
+		plugin.page(true);
+		assertTrue("the next page has nearly all of them already: " + missing(), missing() <= 1);
+	}
+
+	/** Walking away from the path makes Shortest Path start again, which cancels questions too. However often that is, it is never "no way". */
+	@Test
+	public void aWayInterruptedOftenStillComes() throws Exception
+	{
+		install("Shortest Path");
+		load(visit("Cook's Assistant", "1-5"));
+		TheirPaths theirs = new TheirPaths();
+		ticks(1);
+		theirs.read();
+		for (int i = 0; i < 12; i++)
+		{
+			bus.post(new PluginMessage("shortestpath", "path", new HashMap<>()));
+			List<Map<String, Object>> gone = new ArrayList<>(theirs.waiting);
+			theirs.waiting.clear();
+			gone.forEach(q -> theirs.say(q, "CANCELLED", false));
+			ticks(1);
+			theirs.read();
+		}
+		theirs.answer();
+		ticks(1);
+		theirs.answer();
+		assertTrue(plugin.ahead().legs.size() > 0);
+		assertEquals(0, missing());
+	}
+
+	@Test
+	public void asksForWalksFarAwayOnlyForTheWorldMap() throws Exception
+	{
+		install("Shortest Path");
+		Walks walks = injector.getInstance(Walks.class);
+		Spot here = new Spot(3200, 3200, 0);
+		List<Ahead.Leg> legs = Ahead.of(stepAt(2500, 3200, true, Line.Kind.STEP), Arrays.asList(stepAt(2600, 3200, true, Line.Kind.STEP)), here, 15).legs;
+		walks.want(legs, here, false);
+		assertEquals(0, sent("shortestpath", "query").size());
+		walks.want(legs, here, true);
+		assertEquals(1, sent("shortestpath", "query").size());
+	}
+
+	private void answer(com.osrsquestplanner.connect.ShortestPathConnection link, int question, String reason, boolean reached)
+	{
+		Map<String, Object> asked = sent.stream().filter(m -> m.getName().equals("query")).collect(Collectors.toList()).get(question).getData();
+		Map<String, Object> data = new HashMap<>();
+		data.put("id", asked.get("id"));
+		data.put("reached", reached);
+		data.put("reason", reason);
+		data.put("path", Arrays.asList(asked.get("start"), asked.get("target")));
+		link.hear(new PluginMessage("shortestpath", "result", data));
+	}
+
+	private static Map<String, Object> hop(WorldPoint from, WorldPoint to, String object, String display)
+	{
+		Map<String, Object> m = new HashMap<>();
+		m.put("origin", from);
+		m.put("destination", to);
+		m.put("objectInfo", object);
+		m.put("displayInfo", display);
+		return m;
+	}
+
+	private static String ride(String object, String display)
+	{
+		List<Ride> r = Ride.of(Arrays.asList(hop(new WorldPoint(3000, 3200, 0), new WorldPoint(1800, 3700, 0), object, display)), new ArrayList<>());
+		return r.isEmpty() ? null : r.get(0).what;
+	}
+
+	@Test
+	public void saysInShortWhichTransportItIs()
+	{
+		assertEquals("Boat to Port Piscarilius (Veos)", ride("Port Piscarilius Veos 10727", "Port Piscarilius"));
+		assertEquals("Boat to Waterbirth Island (Jarvald)", ride("Waterbirth Island Jarvald 5937", null));
+		assertEquals("Boat (Holgart)", ride("Travel Holgart 7789", null));
+		assertEquals("Fremennik Boat", ride("Travel Fremennik Boat 37432", ""));
+		assertEquals("Log raft", ride("Board Log raft 1987", null));
+		assertEquals("Charter ship to Brimhaven (Trader Crewmember)", ride("Charter Trader Crewmember 1330", "1: Brimhaven"));
+		assertEquals("Fairy ring D L S", ride("Configure Fairy ring 29495", "D L S"));
+		assertEquals("Spirit tree to Poison Waste", ride("Travel Spirit tree 26261", "D: Poison Waste"));
+		assertEquals("Gnome glider to Lemantolly Undri (Captain Errdo)", ride("Glider Captain Errdo 10467", "Lemantolly Undri"));
+		assertEquals("Magic Mushtree to Sticky Swamp", ride("Use Magic Mushtree 30920", "3. Sticky Swamp"));
+		assertEquals("Camelot Teleport", ride(null, "Camelot Teleport"));
+		assertEquals("Ardougne cloak: Kandarin Monastery", ride("", "Ardougne cloak: Kandarin Monastery"));
+		assertEquals("Castle Wars portal", ride("Enter Castle Wars portal 30386", null));
+		assertEquals("a door is no transport", null, ride("Open Door 9398", null));
+		assertEquals(null, ride("Climb-down Ladder 2408", "2: Well that is a risk I will have to take."));
+		List<Ride> house = Ride.of(Arrays.asList(hop(new WorldPoint(1858, 7051, 0), new WorldPoint(3087, 3496, 0), "Edgeville Amulet of Glory 13523", "Edgeville")), new ArrayList<>());
+		assertEquals("In your house: Edgeville", house.get(0).what);
+	}
+
+	/** The boat to a step is in the box, goes away when you have taken it, and comes back as something else when you go another way. */
+	@Test
+	public void showsTheBoatToAStepUntilItIsTaken() throws Exception
+	{
+		install("Shortest Path");
+		character("Made Up", 7);
+		standAt(3000, 3200);
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(1);
+		List<Map<String, Object>> asked = trips();
+		assertEquals(1, asked.size());
+		assertFalse("nothing until it is known", plugin.trip().open());
+		int bare = plugin.box().render(new BufferedImage(400, 700, BufferedImage.TYPE_INT_RGB).createGraphics()).height;
+		WorldPoint quay = new WorldPoint(3040, 3200, 0);
+		WorldPoint shore = new WorldPoint(1800, 3700, 0);
+		List<WorldPoint> path = Arrays.asList(new WorldPoint(3000, 3200, 0), new WorldPoint(3020, 3200, 0), quay, shore, new WorldPoint(1810, 3700, 0));
+		tripAnswer(asked.get(0), "TARGET_REACHED", true, path, hop(quay, shore, "Port Piscarilius Veos 10727", "Port Piscarilius"));
+		assertEquals("for the same place as the path", sent.stream().filter(m -> m.getName().equals("path")).findFirst().get().getData().get("target"), asked.get(0).get("target"));
+		assertTrue(plugin.trip().open());
+		assertEquals("Boat to Port Piscarilius (Veos)", plugin.trip().rides().get(0).what);
+		assertEquals("40 tiles east", plugin.trip().rides().get(0).from.brief(plugin.here()));
+		plugin.box().render(new BufferedImage(400, 700, BufferedImage.TYPE_INT_RGB).createGraphics());
+		assertTrue("a part of its own", plugin.box().render(new BufferedImage(400, 700, BufferedImage.TYPE_INT_RGB).createGraphics()).height > bare + 20);
+		standAt(3038, 3200);
+		ticks(1);
+		assertEquals("still to come", 1, plugin.trip().rides().size());
+		standAt(1801, 3700);
+		ticks(1);
+		assertTrue("taken", plugin.trip().rides().isEmpty());
+		assertEquals("and nothing more was asked", 1, trips().size());
+		standAt(2500, 3300);
+		// Nobody answers the questions about later steps here, and those are given up after a while.
+		ticks(27);
+		assertEquals("another way", 2, trips().size());
+		tripAnswer(asked.get(0), "TARGET_REACHED", true, path, hop(quay, shore, "Port Piscarilius Veos 10727", "Port Piscarilius"));
+		assertTrue("an answer that is too late", plugin.trip().rides().isEmpty());
+		tripAnswer(trips().get(1), "CANCELLED", false, new ArrayList<>());
+		assertEquals("asked again", 3, trips().size());
+		tripAnswer(trips().get(2), "SEARCH_EXHAUSTED", false, Arrays.asList(new WorldPoint(2500, 3300, 0), new WorldPoint(2510, 3300, 0)));
+		assertTrue(plugin.trip().noWay());
+		plugin.page(true);
+		assertFalse("another step, another way", plugin.trip().noWay());
+	}
+
+	@Test
+	public void countsTheWaitOfFreeTeleports()
+	{
+		assertEquals(Cooldown.HOME, Cooldown.of("Spellbook Swap (Standard): Lumbridge Home Teleport"));
+		assertEquals(Cooldown.MINIGAME, Cooldown.of("Rat Pits Minigame Teleport: 2. Varrock"));
+		assertEquals(null, Cooldown.of("Camelot Teleport"));
+		assertEquals("never used", 0, Cooldown.HOME.left(0, 1000));
+		assertEquals(30, Cooldown.HOME.left(1000, 1000));
+		assertEquals("Shortest Path wants more than 30 whole minutes", 1, Cooldown.HOME.left(1000, 1030));
+		assertEquals(0, Cooldown.HOME.left(1000, 1031));
+		assertEquals(1, Cooldown.MINIGAME.left(1000, 1020));
+		assertEquals(0, Cooldown.MINIGAME.left(1000, 1021));
+	}
+
+	/** Another way while a teleport has to wait, and the way with it again when it is ready. */
+	@Test
+	public void looksForAnotherWayWhenATeleportHasToWait() throws Exception
+	{
+		int minute = (int) (System.currentTimeMillis() / 60000);
+		install("Shortest Path");
+		character("Made Up", 7);
+		standAt(2600, 3300);
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(1);
+		WorldPoint start = new WorldPoint(2600, 3300, 0);
+		WorldPoint lumbridge = new WorldPoint(3221, 3218, 0);
+		List<WorldPoint> quick = Arrays.asList(start, lumbridge, new WorldPoint(3215, 3218, 0));
+		tripAnswer(trips().get(0), "TARGET_REACHED", true, quick, hop(start, lumbridge, null, "Lumbridge Home Teleport"));
+		assertEquals(Cooldown.HOME, plugin.trip().rides().get(0).cooldown);
+		assertEquals("can be used", 0, plugin.trip().wait(Cooldown.HOME));
+		assertTrue(plugin.trip().missed().isEmpty());
+		// Used, but the player ends up where they were.
+		numbers.put(892, minute);
+		ticks(5);
+		assertTrue(plugin.trip().wait(Cooldown.HOME) >= 29);
+		assertEquals("still on the way there, perhaps", 1, trips().size());
+		int drawn = sent("shortestpath", "path").size();
+		ticks(30);
+		assertEquals("another way", 2, trips().size());
+		assertEquals("on screen too", drawn + 1, sent("shortestpath", "path").size());
+		List<WorldPoint> slow = new ArrayList<>();
+		for (int x = 2600; x < 2800; x++)
+		{
+			slow.add(new WorldPoint(x, 3300, 0));
+		}
+		tripAnswer(trips().get(1), "TARGET_REACHED", true, slow);
+		assertTrue(plugin.trip().rides().isEmpty());
+		assertEquals("says why", Arrays.asList(Cooldown.HOME), plugin.trip().missed());
+		plugin.box().render(new BufferedImage(400, 700, BufferedImage.TYPE_INT_RGB).createGraphics());
+		ticks(60);
+		assertEquals("no asking while it waits", 2, trips().size());
+		numbers.put(892, minute - 40);
+		ticks(1);
+		assertEquals("ready again", 3, trips().size());
+		assertEquals(drawn + 2, sent("shortestpath", "path").size());
+		assertTrue(plugin.trip().missed().isEmpty());
+		// On a short way it does not matter.
+		tripAnswer(trips().get(2), "TARGET_REACHED", true, slow.subList(0, 30));
+		numbers.put(888, minute);
+		ticks(1);
+		assertTrue(plugin.trip().missed().isEmpty());
+		numbers.put(888, 0);
+		ticks(1);
+		assertEquals(3, trips().size());
+	}
+
+	/** The name of the last question about this walk. It may have to wait for others. */
+	private Object walkId(Ahead.Leg leg)
+	{
+		for (int i = 0; i < 30; i++)
+		{
+			List<Object> ids = sent.stream().filter(m -> m.getName().equals("query")).map(m -> m.getData().get("id")).filter(id -> String.valueOf(id).contains("walk:" + leg.key() + "#")).collect(Collectors.toList());
+			if (!ids.isEmpty())
+			{
+				return ids.get(ids.size() - 1);
+			}
+			injector.getInstance(com.osrsquestplanner.connect.ShortestPathConnection.class).tick();
+		}
+		throw new AssertionError("never asked");
+	}
+
+	/** Shortest Path with its settings: every way takes 1000 ticks, or less with the home teleport where that helps. It reads the settings only while idle. */
+	private class TheirTeleports
+	{
+		private final Map<WorldPoint, Integer> saves = new HashMap<>();
+		/** Places that nobody can stand on, with the square where the way to them ends. */
+		private final Map<WorldPoint, WorldPoint> ends = new HashMap<>();
+		private final List<Map<String, Object>> asked = new ArrayList<>();
+		/** Per question whether the home teleport was left out. */
+		private final Map<String, Boolean> without = new HashMap<>();
+		private Object settings;
+		private boolean off;
+		private int seen;
+
+		private void answer()
+		{
+			List<Map<String, Object>> waiting = new ArrayList<>();
+			do
+			{
+				waiting.clear();
+				for (; seen < sent.size(); seen++)
+				{
+					PluginMessage m = sent.get(seen);
+					if (!m.getNamespace().equals("shortestpath"))
+					{
+						continue;
+					}
+					if (m.getName().equals("clear"))
+					{
+						settings = null;
+					}
+					else if (m.getName().equals("path"))
+					{
+						settings = m.getData().getOrDefault("config", settings);
+						if (!settingsOnly(m))
+						{
+							read();
+							List<Map<String, Object>> gone = new ArrayList<>(waiting);
+							waiting.clear();
+							gone.forEach(q -> tripAnswer(q, "CANCELLED", false, new ArrayList<>()));
+						}
+					}
+					else if (m.getName().equals("query"))
+					{
+						if (waiting.isEmpty())
+						{
+							read();
+						}
+						waiting.add(m.getData());
+					}
+				}
+				new ArrayList<>(waiting).forEach(this::say);
+			}
+			while (seen < sent.size());
+		}
+
+		private void read()
+		{
+			off = settings != null && Boolean.FALSE.equals(((Map<?, ?>) settings).get("useTeleportationSpellsHome"));
+		}
+
+		private void say(Map<String, Object> q)
+		{
+			asked.add(q);
+			without.put(String.valueOf(q.get("id")).replaceAll("#.*", ""), off);
+			WorldPoint to = (WorldPoint) q.get("target");
+			WorldPoint from = q.get("start") == null ? new WorldPoint(2600, 3300, 0) : (WorldPoint) q.get("start");
+			int less = off ? 0 : saves.getOrDefault(to, 0);
+			List<WorldPoint> way = new ArrayList<>();
+			for (int i = 0; i < 150; i++)
+			{
+				way.add(from);
+			}
+			WorldPoint lumbridge = new WorldPoint(3221, 3218, 0);
+			way.add(lumbridge);
+			way.add(ends.getOrDefault(to, to));
+			Map<String, Object> data = new HashMap<>();
+			data.put("id", q.get("id"));
+			data.put("reached", true);
+			data.put("reason", "TARGET_REACHED");
+			data.put("path", way);
+			data.put("closest", to);
+			data.put("cost", 1000 - less);
+			data.put("transports", less == 0 ? new ArrayList<>() : Arrays.asList(hop(from, lumbridge, null, "Lumbridge Home Teleport")));
+			bus.post(new PluginMessage("shortestpath", "result", data));
+		}
+	}
+
+	private Map<?, ?> lastPath()
+	{
+		return sent.stream().filter(m -> m.getName().equals("path") && !settingsOnly(m)).reduce((a, b) -> b).get().getData();
+	}
+
+	/** here and later: what the home teleport saves on the way to this step and to a later one. */
+	private TheirTeleports twoSteps(int here, int later) throws Exception
+	{
+		return twoSteps(here, later, false);
+	}
+
+	/** beside: nobody can stand on the place of the first step, as with a cave entrance. */
+	private TheirTeleports twoSteps(int here, int later, boolean beside) throws Exception
+	{
+		install("Shortest Path");
+		character("Made Up", 7);
+		standAt(2600, 3300);
+		load(visit("Rune Mysteries", "1-4"), visit("Dwarf Cannon", "1-10"));
+		TheirTeleports theirs = new TheirTeleports();
+		Tracker t = (Tracker) field("tracker").get(plugin);
+		Spot goal = t.current().spot;
+		theirs.saves.put(new WorldPoint(goal.x, goal.y, goal.plane), here);
+		if (beside)
+		{
+			theirs.ends.put(new WorldPoint(goal.x, goal.y, goal.plane), new WorldPoint(goal.x, goal.y - 2, goal.plane));
+		}
+		target = t.ahead(t.position(), 10).stream().filter(l -> l.spot != null && !Ahead.together(goal, l.spot)).findFirst().get();
+		theirs.saves.put(new WorldPoint(target.spot.x, target.spot.y, target.spot.plane), later);
+		number = t.route.number(target);
+		theirs.answer();
+		ticks(1);
+		theirs.answer();
+		return theirs;
+	}
+
+	private Line target;
+	private String number;
+
+	@Test
+	public void keepsTheHomeTeleportForAStepThatNeedsItMore() throws Exception
+	{
+		TheirTeleports theirs = twoSteps(100, 400);
+		assertEquals("which step it is for", number, plugin.trip().saved().get(Cooldown.HOME));
+		assertTrue("another way for this one", plugin.trip().rides().isEmpty());
+		assertEquals("on screen too", false, ((Map<?, ?>) lastPath().get("config")).get("useTeleportationSpellsHome"));
+		assertEquals("drawn once, not first the one and then the other", 1, sent("shortestpath", "path").size());
+		assertTrue(plugin.trip().open());
+		assertTrue("the box says it", plugin.trip().missed().isEmpty());
+		plugin.box().render(new BufferedImage(400, 700, BufferedImage.TYPE_INT_RGB).createGraphics());
+		// The walk it is kept for may use it on the map, the others may not.
+		ticks(8);
+		theirs.answer();
+		List<String> with = theirs.without.entrySet().stream().filter(e -> e.getKey().contains("walk:") && !e.getValue()).map(Map.Entry::getKey).collect(Collectors.toList());
+		assertEquals(with.toString(), 1, with.size());
+		assertTrue(with.get(0), with.get(0).endsWith(">" + target.spot.x + "," + target.spot.y + "," + target.spot.plane));
+		int drawn = sent("shortestpath", "path").size();
+		ticks(30);
+		theirs.answer();
+		assertEquals("and that is settled", drawn, sent("shortestpath", "path").size());
+		assertEquals("the player's settings are only changed for this path", false, ((Map<?, ?>) theirs.settings).get("useTeleportationSpellsHome"));
+	}
+
+	/** From the square of a cave entrance the way can start on the wrong side of the mountain, and then a teleport seems worth a lot. */
+	@Test
+	public void theNextWalkStartsWhereTheLastOneEnds() throws Exception
+	{
+		TheirTeleports theirs = twoSteps(100, 400, true);
+		Spot goal = plugin.tracker().current().spot;
+		WorldPoint blocked = new WorldPoint(goal.x, goal.y, goal.plane);
+		WorldPoint beside = new WorldPoint(goal.x, goal.y - 2, goal.plane);
+		List<Object> starts = theirs.asked.stream().filter(q -> String.valueOf(q.get("id")).contains("cost:")).map(q -> q.get("start")).collect(Collectors.toList());
+		assertTrue(starts.toString(), starts.contains(beside));
+		assertFalse(starts.toString(), starts.contains(blocked));
+		ticks(8);
+		theirs.answer();
+		List<Object> walks = theirs.asked.stream().filter(q -> String.valueOf(q.get("id")).contains("walk:" + goal.x + "," + goal.y + "," + goal.plane + ">")).map(q -> q.get("start")).collect(Collectors.toList());
+		assertEquals("on the maps too", beside, walks.get(walks.size() - 1));
+	}
+
+	@Test
+	public void usesTheHomeTeleportNowWhenThatSavesMore() throws Exception
+	{
+		TheirTeleports theirs = twoSteps(400, 100);
+		assertTrue(plugin.trip().saved().isEmpty());
+		assertEquals(Cooldown.HOME, plugin.trip().rides().get(0).cooldown);
+		assertFalse("it was compared", plugin.trip().looking(Cooldown.HOME));
+		assertEquals(1, sent("shortestpath", "path").size());
+		theirs.read();
+		assertFalse("the settings are the player's again", theirs.off);
+		ticks(8);
+		theirs.answer();
+		assertTrue("no walk after it counts on it", theirs.without.entrySet().stream().filter(e -> e.getKey().contains("walk:")).allMatch(Map.Entry::getValue));
+	}
+
+	@Test
+	public void usesTheHomeTeleportNowWhenNobodyElseWantsIt() throws Exception
+	{
+		TheirTeleports theirs = twoSteps(40, 0);
+		assertTrue(plugin.trip().saved().isEmpty());
+		assertFalse(plugin.trip().looking(Cooldown.HOME));
+		assertEquals(Cooldown.HOME, plugin.trip().rides().get(0).cooldown);
+		assertTrue("no need to know the other way", theirs.asked.stream().noneMatch(q -> String.valueOf(q.get("id")).contains("cost:player")));
+	}
+
+	private List<Map<String, Object>> trips()
+	{
+		return sent.stream().filter(m -> m.getName().equals("query") && String.valueOf(m.getData().get("id")).contains("trip:")).map(PluginMessage::getData).collect(Collectors.toList());
+	}
+
+	@SafeVarargs
+	private final void tripAnswer(Map<String, Object> asked, String reason, boolean reached, List<WorldPoint> path, Map<String, Object>... hops)
+	{
+		Map<String, Object> data = new HashMap<>();
+		data.put("id", asked.get("id"));
+		data.put("reached", reached);
+		data.put("reason", reason);
+		data.put("path", path);
+		data.put("closest", path.isEmpty() ? null : path.get(path.size() - 1));
+		data.put("transports", Arrays.asList(hops));
+		bus.post(new PluginMessage("shortestpath", "result", data));
+	}
+
+	@Test
+	public void theirSwitchesTurnThemOff() throws Exception
+	{
+		when(config.path()).thenReturn(false);
+		when(config.guiding()).thenReturn(PlannerRouteConfig.Guiding.OWN);
+		install("Shortest Path", "Quest Helper");
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(20);
+		assertTrue(sent.isEmpty());
+	}
+
+	@Test
+	public void keepsARouteForEachAccount() throws Exception
+	{
+		load(visit("Rune Mysteries", "1-4"));
+		numbers.put(RUNE_MYSTERIES, 1);
+		ticks(2);
+		account = "two";
+		changeAccount();
+		assertNull("the other account has no route", plugin.tracker());
+		account = "one";
+		changeAccount();
+		assertEquals(2, plugin.tracker().current().step.n);
+	}
+
+	private void changeAccount()
+	{
+		bus.post(new RuneScapeProfileChanged("before", "after"));
+	}
+
+	@Test
+	public void aRouteLoadedBeforeSigningInIsSavedLater() throws Exception
+	{
+		account = null;
+		when(client.getGameState()).thenReturn(GameState.LOGIN_SCREEN);
+		bus.post(state(GameState.LOGIN_SCREEN));
+		load(visit("Rune Mysteries", "1-4"));
+		assertTrue(saved.isEmpty());
+		// A reload before signing in: a new copy finds the route again.
+		SwingUtilities.invokeAndWait(plugin::shutDown);
+		assertNull(plugin.tracker());
+		SwingUtilities.invokeAndWait(plugin::startUp);
+		assertNotNull(plugin.tracker());
+		account = "one";
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		bus.post(state(GameState.LOGGED_IN));
+		ticks(1);
+		assertNotNull(saved.get("one.route"));
+		assertTrue("still waiting: " + general.keySet(), general.isEmpty());
+		account = "two";
+		changeAccount();
+		assertNull("the route of one is not for two", plugin.tracker());
+	}
+
+	/** The route of the last player is still there on the login screen. */
+	@Test
+	public void aRouteLoadedBeforeSigningInGetsTheTicksOfItsOwnAccount() throws Exception
+	{
+		load(visit("Cook's Assistant", "1-2"), visit("Rune Mysteries", "1-4"));
+		plugin.new Actions().done();
+		String ticked = plugin.tracker().route.lines.get(0).key;
+		logout();
+		load(visit("Cook's Assistant", "1-2"), visit("Rune Mysteries", "1-4"), visit("Dwarf Cannon", "1"));
+		assertEquals("not known whose it is", 0, plugin.tracker().count(Tracker.Tick.DONE));
+		login("two");
+		assertEquals("somebody else", 0, plugin.tracker().count(Tracker.Tick.DONE));
+		logout();
+		load(visit("Cook's Assistant", "1-2"), visit("Rune Mysteries", "1-4"), visit("Dwarf Cannon", "1"));
+		login("one");
+		assertEquals("the ticks of this account", 1, plugin.tracker().count(Tracker.Tick.DONE));
+		assertEquals(ticked, plugin.tracker().route.lines.get(0).key);
+		assertEquals(Tracker.Tick.DONE, plugin.tracker().tick(0));
+	}
+
+	private void logout()
+	{
+		when(client.getGameState()).thenReturn(GameState.LOGIN_SCREEN);
+		bus.post(state(GameState.LOGIN_SCREEN));
+	}
+
+	private void login(String who)
+	{
+		account = who;
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		changeAccount();
+		bus.post(state(GameState.LOGGED_IN));
+	}
+
+	/** By the last thing that we told Shortest Path about its settings. */
+	private boolean homeTeleportOff()
+	{
+		Object settings = null;
+		for (PluginMessage m : sent)
+		{
+			if (m.getNamespace().equals("shortestpath"))
+			{
+				settings = m.getName().equals("clear") ? null : m.getName().equals("path") ? m.getData().getOrDefault("config", settings) : settings;
+			}
+		}
+		return settings != null && Boolean.FALSE.equals(((Map<?, ?>) settings).get("useTeleportationSpellsHome"));
+	}
+
+	/** Shortest Path keeps what it was told last. */
+	@Test
+	public void leavesShortestPathWithThePlayersOwnSettings() throws Exception
+	{
+		twoSteps(400, 100);
+		com.osrsquestplanner.connect.ShortestPathConnection link = injector.getInstance(com.osrsquestplanner.connect.ShortestPathConnection.class);
+		// No path of ours on screen: then there is nothing to clear that takes the settings along.
+		link.clear();
+		link.ask("walk:test", new WorldPoint(3200, 3200, 0), new WorldPoint(3300, 3200, 0), Cooldown.settings(Cooldown.ALL));
+		for (int i = 0; i < 50 && !homeTeleportOff(); i++)
+		{
+			link.tick();
+		}
+		// Not answered yet.
+		assertTrue("in the middle of a question", homeTeleportOff());
+		SwingUtilities.invokeAndWait(plugin::shutDown);
+		assertFalse(homeTeleportOff());
+	}
+
+	@Test
+	public void tellsInTheLogWhatHappensAndWhy() throws Exception
+	{
+		install("Quest Helper");
+		load(visit("Rune Mysteries", "1-4"), visit("Cook's Assistant", "1"));
+		assertLogged("Route loaded from the clipboard: 2 stops");
+		ticks(Conductor.SETTLE + 1);
+		assertLogged("Asked Quest Helper to show Rune Mysteries");
+		questHelperSays("Rune Mysteries");
+		ticks(1);
+		assertLogged("Quest Helper shows the quest Rune Mysteries");
+		assertLogged("Quest Helper leads");
+		numbers.put(RUNE_MYSTERIES, 1);
+		ticks(2);
+		assertLogged("Rune Mysteries step 2. Why: the game shows that it is done");
+		plugin.new Actions().skip();
+		assertLogged("Cook's Assistant step 1. Why: Skip");
+		questHelperSays("Cook's Assistant");
+		ticks(2);
+		int size = log.list.size();
+		ticks(50);
+		assertEquals("nothing changes, so nothing is said: " + logged(), size, log.list.size());
+		SwingUtilities.invokeAndWait(() -> plugin.loadText("my \"secret\" words"));
+		assertLogged("Text from the clipboard refused");
+		assertTrue(logged().stream().noneMatch(m -> m.contains("secret") || m.contains(account + ".")));
+	}
+
+	private static GameStateChanged state(GameState s)
+	{
+		GameStateChanged e = new GameStateChanged();
+		e.setGameState(s);
+		return e;
+	}
+
+	@Test
+	public void survivesDamagedSettings() throws Exception
+	{
+		saved.put("one.route", "not a route");
+		saved.put("one.place", "nor a place");
+		changeAccount();
+		assertNull(plugin.tracker());
+		load(visit("Rune Mysteries", "1-4"));
+		saved.put("one.place", "9;9;9");
+		changeAccount();
+		assertEquals(1, plugin.tracker().current().step.n);
+	}
+
+	@Test
+	public void worldHopKeepsThePlace() throws Exception
+	{
+		load(visit("Rune Mysteries", "1-4"));
+		numbers.put(RUNE_MYSTERIES, 1);
+		ticks(2);
+		bus.post(state(GameState.HOPPING));
+		bus.post(state(GameState.LOADING));
+		bus.post(state(GameState.LOGGED_IN));
+		ticks(3);
+		assertEquals(2, plugin.tracker().current().step.n);
+	}
+
+	private static ItemContainer container(int... idsAndAmounts)
+	{
+		Item[] all = new Item[idsAndAmounts.length / 2];
+		for (int i = 0; i < all.length; i++)
+		{
+			all[i] = new Item(idsAndAmounts[2 * i], idsAndAmounts[2 * i + 1]);
+		}
+		ItemContainer c = mock(ItemContainer.class);
+		when(c.getItems()).thenReturn(all);
+		return c;
+	}
+
+	private void openBank(ItemContainer c)
+	{
+		Widget window = mock(Widget.class);
+		when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(window);
+		when(client.getItemContainer(InventoryID.BANK)).thenReturn(c);
+		bus.post(new ItemContainerChanged(InventoryID.BANK, c));
+	}
+
+	/** A made-up character: Dragon Slayer I started, Cook's Assistant finished. */
+	private void character(String name, long hash)
+	{
+		Player me = mock(Player.class);
+		when(me.getName()).thenReturn(name.replace(' ', (char) 160));
+		when(client.getLocalPlayer()).thenReturn(me);
+		when(client.getAccountHash()).thenReturn(hash);
+		when(client.getSkillExperience(any())).thenReturn(1154);
+		when(client.getWorldType()).thenReturn(EnumSet.of(WorldType.MEMBERS, WorldType.HARDCORE_MAIN));
+		when(client.getVarbitValue(anyInt())).thenAnswer(i -> numbers.getOrDefault(-(int) i.getArgument(0), 0));
+		doAnswer(i ->
+		{
+			int id = i.getArgument(1);
+			questState[0] = id == Quest.DRAGON_SLAYER_I.getId() || id == Quest.SHIELD_OF_ARRAV.getId() ? 0 : id == Quest.COOKS_ASSISTANT.getId() ? 2 : 1;
+			return null;
+		}).when(client).runScript(any());
+		// 1002 is the note of 1001, 1003 the worn form of 1001.
+		when(items.canonicalize(anyInt())).thenAnswer(i -> (int) i.getArgument(0) == 1002 || (int) i.getArgument(0) == 1003 ? 1001 : (int) i.getArgument(0) == 1352 ? 1351 : i.getArgument(0));
+	}
+
+	private void standAt(int x, int y)
+	{
+		net.runelite.api.WorldView view = mock(net.runelite.api.WorldView.class);
+		when(view.getId()).thenReturn(net.runelite.api.WorldView.TOPLEVEL);
+		when(view.isTopLevel()).thenReturn(true);
+		when(view.getBaseX()).thenReturn(x - 50);
+		when(view.getBaseY()).thenReturn(y - 50);
+		net.runelite.api.IndexedObjectSet nobody = mock(net.runelite.api.IndexedObjectSet.class);
+		when(nobody.iterator()).thenAnswer(i -> new ArrayList<>().iterator());
+		when(view.npcs()).thenReturn(nobody);
+		when(client.getTopLevelWorldView()).thenReturn(view);
+		when(client.getWorldView(anyInt())).thenReturn(view);
+		Player me = client.getLocalPlayer();
+		when(me.getWorldView()).thenReturn(view);
+		when(me.getLocalLocation()).thenReturn(new net.runelite.api.coords.LocalPoint(50 * 128 + 64, 50 * 128 + 64, net.runelite.api.WorldView.TOPLEVEL));
+	}
+
+	private JsonObject copy()
+	{
+		AccountExport.Copy c = plugin.account();
+		assertNotNull(c);
+		assertFalse("one line", c.text.contains("\n"));
+		return new Gson().fromJson(c.text, JsonObject.class);
+	}
+
+	@Test
+	public void remembersTheBankForEachCharacter() throws Exception
+	{
+		character("Made Up Hero", 7);
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(1);
+		assertFalse(plugin.bankSeen());
+		openBank(container(1944, 3));
+		ticks(1);
+		assertNull("not while it is open", saved.get("one.bank"));
+		when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(null);
+		ticks(1);
+		assertNotNull(saved.get("one.bank"));
+		assertFalse("nobody can see whose it is", saved.get("one.bank").contains("Made"));
+		// A new build of the plugin, or another day.
+		SwingUtilities.invokeAndWait(plugin::shutDown);
+		SwingUtilities.invokeAndWait(plugin::startUp);
+		((Bag) field("bag").get(plugin)).bank(null);
+		field("bankAt").set(plugin, null);
+		set("bankLooked", false);
+		ticks(1);
+		assertTrue(plugin.bankSeen());
+		assertEquals(3, ((Bag) field("bag").get(plugin)).owned(new int[]{1944}));
+		// Another character has a bank of its own.
+		character("Someone Else", 8);
+		account = "two";
+		changeAccount();
+		ticks(1);
+		assertFalse(plugin.bankSeen());
+		// The same settings with another owner: not taken over.
+		saved.put("two.bank", saved.get("one.bank"));
+		changeAccount();
+		ticks(1);
+		assertFalse(plugin.bankSeen());
+	}
+
+	/** Everything still to get at this stop is marked, except what is there already and what belongs to someone else. */
+	@Test
+	public void marksWhatToPickUp() throws Exception
+	{
+		int egg = TestData.GUIDE.itemIds("Egg")[0];
+		int bucket = TestData.GUIDE.itemIds("Bucket")[0];
+		int rope = TestData.GUIDE.itemIds("Rope")[0];
+		String get = "{\"item\":\"%s\",\"quantity\":1,\"stock\":1,\"how\":\"spawn\",\"at\":[3200,3200,0]}";
+		SwingUtilities.invokeAndWait(() -> plugin.loadText("{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"One\",\"at\":[3200,3200,0],\"pickups\":["
+			+ String.format(get, "Egg") + "," + String.format(get, "Bucket") + "," + String.format(get, "Rope") + "],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1-4\"}]}]}"));
+		net.runelite.api.WorldView view = mock(net.runelite.api.WorldView.class);
+		when(view.getId()).thenReturn(net.runelite.api.WorldView.TOPLEVEL);
+		when(client.getTopLevelWorldView()).thenReturn(view);
+		ground(0, item(egg, 0), item(1, 0));
+		ground(0, item(egg, net.runelite.api.TileItem.OWNERSHIP_OTHER), item(bucket, net.runelite.api.TileItem.OWNERSHIP_SELF));
+		ground(0, item(rope, 0));
+		ground(1, item(bucket, 0)); // upstairs
+		bus.post(new ItemContainerChanged(InventoryID.INV, container(rope, 1)));
+		ticks(1);
+		Scene scene = injector.getInstance(Scene.class);
+		assertEquals(Arrays.asList(egg, bucket), scene.items().stream().map(i -> i.item.getId()).sorted(java.util.Comparator.comparing(i -> i == bucket)).collect(Collectors.toList()));
+		assertEquals("what this line is about", 1, scene.items().stream().filter(i -> i.now).count());
+		openBank(container(egg, 1));
+		when(items.canonicalize(anyInt())).thenAnswer(i -> i.getArgument(0));
+		openBank(container(egg, 1));
+		ticks(3);
+		assertEquals("the egg in the bank will do", "Bucket", plugin.tracker().current().item);
+		assertEquals(Arrays.asList(bucket), scene.items().stream().map(i -> i.item.getId()).collect(Collectors.toList()));
+		// Taken, and back again.
+		Ground2 back = new Ground2(scene.items().get(0).item);
+		bus.post(new ItemDespawned(back.tile, back.item));
+		ticks(1);
+		assertTrue(scene.items().isEmpty());
+		bus.post(new ItemSpawned(back.tile, back.item));
+		ticks(1);
+		assertEquals(1, scene.items().size());
+		// Another area: the game tells anew what lies there.
+		GameStateChanged loading = new GameStateChanged();
+		loading.setGameState(GameState.LOADING);
+		bus.post(loading);
+		ticks(1);
+		assertTrue(scene.items().isEmpty());
+	}
+
+	/** An item with the tile it was put on. */
+	private class Ground2
+	{
+		final net.runelite.api.TileItem item;
+		final net.runelite.api.Tile tile;
+
+		Ground2(net.runelite.api.TileItem item)
+		{
+			this.item = item;
+			this.tile = tileOf.get(item);
+		}
+	}
+
+	private final Map<net.runelite.api.TileItem, net.runelite.api.Tile> tileOf = new HashMap<>();
+
+	private static net.runelite.api.TileItem item(int id, int owner)
+	{
+		net.runelite.api.TileItem i = mock(net.runelite.api.TileItem.class);
+		when(i.getId()).thenReturn(id);
+		when(i.getOwnership()).thenReturn(owner);
+		return i;
+	}
+
+	/** Puts items on one tile, as the game tells it. */
+	private void ground(int floor, net.runelite.api.TileItem... on)
+	{
+		net.runelite.api.Tile t = mock(net.runelite.api.Tile.class);
+		net.runelite.api.ItemLayer layer = mock(net.runelite.api.ItemLayer.class);
+		when(t.getItemLayer()).thenReturn(layer);
+		when(t.getWorldLocation()).thenReturn(new WorldPoint(3200, 3200, floor));
+		for (net.runelite.api.TileItem i : on)
+		{
+			tileOf.put(i, t);
+			bus.post(new ItemSpawned(t, i));
+		}
+	}
+
+	@Test
+	public void copiesTheAccount() throws Exception
+	{
+		character("Made Up Hero", 7);
+		numbers.put(176, 2); // Dragon Slayer I
+		numbers.put(-VarbitID.ATJUN_EASY_BANANA, 4);
+		numbers.put(-VarbitID.ATJUN_EASY_SWING, 1);
+		numbers.put(VarPlayerID.ARDOUNGE_ACHIEVEMENT_DIARY, 1 | 1 << 31);
+		numbers.put(-VarbitID.LUMBRIDGE_EASY_REWARD, 1);
+		numbers.put(-VarbitID.FAIRY2_QUEENCURE_QUEST, 40);
+		numbers.put(-VarbitID.RUNE_POUCH_TYPE_1, 1);
+		numbers.put(-VarbitID.RUNE_POUCH_QUANTITY_1, 500);
+		EnumComposition runes = mock(EnumComposition.class);
+		when(runes.getIntValue(1)).thenReturn(556);
+		when(client.getEnum(EnumID.RUNEPOUCH_RUNE)).thenReturn(runes);
+		ItemContainer bag = container(1001, 1, 1001, 1, 1002, 5, -1, 0);
+		when(client.getItemContainer(InventoryID.INV)).thenReturn(bag);
+		assertNull("too early", plugin.account());
+		ticks(3);
+		assertTrue("nobody knows where", copy().get("position").isJsonNull());
+		standAt(3222, 3218);
+		assertEquals("{\"x\":3222,\"y\":3218,\"plane\":0,\"exact\":true}", copy().get("position").toString());
+		standAt(1900, 7050);
+		assertFalse("in a house", copy().getAsJsonObject("position").get("exact").getAsBoolean());
+		standAt(3222, 3218);
+
+		JsonObject none = copy();
+		assertTrue(none.getAsJsonObject("items").get("bank").isJsonNull());
+		assertTrue("not sent by the game", none.getAsJsonObject("items").get("equipment").isJsonNull());
+		assertEquals("[[1001,7]]", none.getAsJsonObject("items").get("inventory").toString());
+		assertEquals("{\"Rune pouch\":[[556,500]]}", none.getAsJsonObject("items").get("other").toString());
+		assertEquals("{\"name\":\"Made Up Hero\",\"type\":\"NORMAL\",\"members\":true,\"worldTypes\":[\"MEMBERS\",\"HARDCORE_MAIN\"],\"hardcoreWorld\":true}", none.get("account").toString());
+		assertEquals("FINISHED", none.getAsJsonObject("quests").get("COOKS_ASSISTANT").getAsString());
+		assertEquals("IN_PROGRESS", none.getAsJsonObject("quests").get("DRAGON_SLAYER_I").getAsString());
+		assertEquals(2, none.getAsJsonObject("questProgress").get("DRAGON_SLAYER_I").getAsInt());
+		assertFalse("only quests in progress", none.getAsJsonObject("questProgress").has("COOKS_ASSISTANT"));
+		JsonObject tasks = none.getAsJsonObject("diaries").getAsJsonObject("tasks");
+		assertEquals(492, tasks.size());
+		assertFalse("4 of 5 bananas", tasks.get("KE1").getAsBoolean());
+		assertTrue(tasks.get("KE2").getAsBoolean());
+		assertTrue(tasks.get("RE1").getAsBoolean());
+		assertFalse(tasks.get("RE2").getAsBoolean());
+		assertTrue("the last bit", tasks.get("RH6").getAsBoolean());
+		assertEquals(48, none.getAsJsonObject("diaries").getAsJsonObject("claimed").size());
+		assertTrue(none.getAsJsonObject("diaries").getAsJsonObject("claimed").get("Lumbridge & Draynor Easy").getAsBoolean());
+		assertTrue(none.getAsJsonObject("vars").get("fairyRings").getAsBoolean());
+
+		// Closed: the game empties the container, but that is not an empty bank.
+		when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(null);
+		bus.post(new ItemContainerChanged(InventoryID.BANK, container()));
+		assertTrue(copy().getAsJsonObject("items").get("bank").isJsonNull());
+		openBank(container());
+		assertEquals("an empty bank", "[]", copy().getAsJsonObject("items").getAsJsonObject("bank").get("items").toString());
+		// A placeholder, a filler, a note, a worn form and a full stack.
+		openBank(container(995, Integer.MAX_VALUE, 995, 5, 1004, 0, 1002, 3, 1003, 1, ItemID.BANK_FILLER, 1, 999999, 2));
+		JsonObject full = copy();
+		assertEquals("[[995,2147483647],[1001,4],[999999,2]]", full.getAsJsonObject("items").getAsJsonObject("bank").get("items").toString());
+		assertEquals("Z", full.getAsJsonObject("items").getAsJsonObject("bank").get("seenAt").getAsString().replaceAll(".*(.)$", "$1"));
+
+		File example = new File("../test/account-example.json");
+		if (example.exists())
+		{
+			sameShape("", new Gson().fromJson(new String(java.nio.file.Files.readAllBytes(example.toPath()), java.nio.charset.StandardCharsets.UTF_8), JsonObject.class), full);
+		}
+		// For the planner's own tests: real items, some of them noted, and one that does not exist.
+		openBank(container(995, 25310, 1351, 1, 1352, 3, 954, 2, 8778, 9, 1944, 0, 999999, 4));
+		ItemContainer carried = container(1351, 1, 590, 1, 995, 150);
+		ItemContainer worn = container(1277, 1, 1171, 1);
+		when(client.getItemContainer(InventoryID.INV)).thenReturn(carried);
+		when(client.getItemContainer(InventoryID.WORN)).thenReturn(worn);
+		File out = new File(System.getProperty("pictures"), "account.json");
+		out.getParentFile().mkdirs();
+		java.nio.file.Files.write(out.toPath(), plugin.account().text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		assertLogged("bank 5 items");
+		assertTrue("the name is in the log", logged().stream().noneMatch(m -> m.contains("Hero") || m.contains("999999")));
+	}
+
+	/** Every field of the example is in the real export, with the same kind of value. */
+	private static void sameShape(String path, JsonObject example, JsonObject real)
+	{
+		if (!path.equals(".questProgress"))
+		{
+			example.entrySet().forEach(e ->
+			{
+				assertTrue("missing: " + path + "." + e.getKey(), real.has(e.getKey()));
+				assertEquals(path + "." + e.getKey(), kind(e.getValue()), real.get(e.getKey()).isJsonNull() ? kind(e.getValue()) : kind(real.get(e.getKey())));
+				if (e.getValue().isJsonObject())
+				{
+					sameShape(path + "." + e.getKey(), e.getValue().getAsJsonObject(), real.getAsJsonObject(e.getKey()));
+				}
+			});
+		}
+		if (path.isEmpty() || path.equals(".account") || path.equals(".items") || path.equals(".vars") || path.equals(".quests") || path.equals(".skills"))
+		{
+			assertEquals("fields of " + path, example.keySet(), real.keySet());
+		}
+	}
+
+	private static String kind(JsonElement e)
+	{
+		return e.isJsonObject() ? "object" : e.isJsonArray() ? "list" : e.isJsonNull() ? "nothing" : e.getAsJsonPrimitive().isBoolean() ? "yes or no" : e.getAsJsonPrimitive().isNumber() ? "number" : "text";
+	}
+
+	@Test
+	public void neverGivesOneCharacterTheBankOfAnother() throws Exception
+	{
+		character("Made Up Hero", 7);
+		ticks(3);
+		openBank(container(995, 10));
+		assertFalse(copy().getAsJsonObject("items").get("bank").isJsonNull());
+		// A world hop keeps it.
+		bus.post(state(GameState.HOPPING));
+		bus.post(state(GameState.LOGGED_IN));
+		assertNull("wait after the hop", plugin.account());
+		ticks(3);
+		assertFalse(copy().getAsJsonObject("items").get("bank").isJsonNull());
+		// The same account on a normal world is another character.
+		when(client.getWorldType()).thenReturn(EnumSet.of(WorldType.MEMBERS));
+		assertTrue(copy().getAsJsonObject("items").get("bank").isJsonNull());
+		openBank(container(995, 10));
+		bus.post(state(GameState.LOGIN_SCREEN));
+		when(client.getGameState()).thenReturn(GameState.LOGIN_SCREEN);
+		assertNull("not signed in", plugin.account());
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		character("Someone Else", 8);
+		when(client.getWorldType()).thenReturn(EnumSet.of(WorldType.MEMBERS));
+		ticks(3);
+		JsonObject other = copy();
+		assertEquals("Someone Else", other.getAsJsonObject("account").get("name").getAsString());
+		assertTrue(other.getAsJsonObject("items").get("bank").isJsonNull());
+	}
+
+	/** Pictures of the overlay and the side panel, to look at. They are in the build folder. */
+	@Test
+	public void draws() throws Exception
+	{
+		String[][] route = {visit("Dragon Slayer I", "6-8"), visit("Rune Mysteries", "1-2"), visit("Cook's Assistant", "1-5")};
+		load(route);
+		install("Shortest Path");
+		ticks(2);
+		picture("own");
+		install("Quest Helper", "Shortest Path");
+		ticks(7);
+		questHelperSays("Dragon Slayer I");
+		ticks(1);
+		assertTrue(plugin.shown().lead.helper);
+		picture("quest-helper");
+		questHelperSays("Cook's Assistant");
+		ticks(1);
+		picture("paused");
+	}
+
+	/** The step before a fight has an orange line in the box, the fight itself a red one. */
+	@Test
+	public void drawsTheWarningThenTheDanger() throws Exception
+	{
+		load(visit("Dragon Slayer I", "27-28"));
+		ticks(1);
+		int orange = new java.awt.Color(255, 150, 40).getRGB();
+		int red = new java.awt.Color(220, 50, 40).getRGB();
+		while (plugin.shown().next != null && !plugin.shown().next.danger)
+		{
+			plugin.page(true);
+		}
+		assertTrue(plugin.shown().next.danger);
+		assertTrue(edge(orange));
+		assertFalse(plugin.shown().fight && !edge(red));
+		plugin.page(true);
+		assertTrue(plugin.shown().fight);
+		assertTrue(edge(red));
+		assertFalse("nothing comes after it", edge(orange));
+	}
+
+	/** Whether the box has a level line of this colour, longer than any letter. */
+	private boolean edge(int colour)
+	{
+		BufferedImage box = new BufferedImage(260, 420, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = box.createGraphics();
+		g.setFont(net.runelite.client.ui.FontManager.getRunescapeFont());
+		// Twice, as RuneLite draws a part in the size of the time before.
+		plugin.box().render(g);
+		plugin.box().render(g);
+		for (int y = 0; y < 420; y++)
+		{
+			int n = 0;
+			for (int x = 0; x < 260; x++)
+			{
+				n = box.getRGB(x, y) == colour ? n + 1 : 0;
+				if (n > 150)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private void picture(String name) throws Exception
+	{
+		File out = new File(System.getProperty("pictures"));
+		out.mkdirs();
+		StepOverlay overlay = injector.getInstance(StepOverlay.class);
+		BufferedImage box = new BufferedImage(260, 420, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = box.createGraphics();
+		g.setColor(new java.awt.Color(70, 90, 60));
+		g.fillRect(0, 0, 260, 420);
+		g.setFont(net.runelite.client.ui.FontManager.getRunescapeFont());
+		Dimension d = null;
+		for (int i = 0; i < 3; i++) // in the game it is drawn all the time: only then does everything have its place and size
+		{
+			g.setColor(new java.awt.Color(70, 90, 60));
+			g.fillRect(0, 0, 260, 420);
+			d = overlay.render(g);
+		}
+		assertTrue("the box is " + d, d != null && d.height < 400);
+		ImageIO.write(box.getSubimage(0, 0, Math.min(260, d.width), d.height), "png", new File(out, name + "-box.png"));
+		PlannerRoutePanel panel = panel();
+		SwingUtilities.invokeAndWait(() ->
+		{
+		});
+		SwingUtilities.invokeAndWait(() ->
+		{
+			panel.setSize(225, 700);
+			// Without a window nothing marks itself as laid out, so do it by hand.
+			forget(panel);
+			layout(panel);
+			forget(panel);
+			layout(panel);
+			BufferedImage side = new BufferedImage(225, 700, BufferedImage.TYPE_INT_RGB);
+			panel.printAll(side.createGraphics());
+			try
+			{
+				ImageIO.write(side, "png", new File(out, name + "-panel.png"));
+			}
+			catch (java.io.IOException e)
+			{
+				throw new IllegalStateException(e);
+			}
+		});
+	}
+
+	private static void forget(java.awt.Container c)
+	{
+		for (java.awt.Component child : c.getComponents())
+		{
+			if (child instanceof java.awt.Container)
+			{
+				forget((java.awt.Container) child);
+			}
+		}
+		c.invalidate();
+	}
+
+	private static void layout(java.awt.Container c)
+	{
+		c.doLayout();
+		for (java.awt.Component child : c.getComponents())
+		{
+			if (child instanceof java.awt.Container)
+			{
+				layout((java.awt.Container) child);
+			}
+		}
+	}
+}
