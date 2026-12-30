@@ -5,7 +5,7 @@
 ## Try it
 
 1. Open [`test-route.txt`](test-route.txt) and press **Copy raw file**, the button with two squares at the top right of the text.
-2. In RuneLite open **Planner Route** in the side bar and press **Load route from clipboard**.
+2. In RuneLite open **Multi questing** in the side bar and press **Load route from clipboard**.
 3. Follow the box, or use **<** and **>** in it to look through the steps without ticking anything.
 
 You can load it on any account. The box then shows the items and progress of your own account, so a step that you did long ago can be ticked at once.

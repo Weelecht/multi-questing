@@ -1,5 +1,5 @@
-<p align="center"><img src="docs/logo.svg" width="112" alt="Planner Route logo: a route from point to point"></p>
-<h1 align="center">Planner Route</h1>
+<p align="center"><img src="docs/logo.svg" width="112" alt="Multi questing logo: a route from point to point"></p>
+<h1 align="center">Multi questing</h1>
 <p align="center">Multi-questing in RuneLite: do several quests at the same time, along one planned route.</p>
 
 Most quest guides take you through one quest, then the next. This plugin is for **multi-questing**: it follows a route that has the steps of many quests in one order, so that one trip serves several quests and you travel less.
@@ -30,7 +30,7 @@ The route is made outside the game, by a planner.
 
 > **The planner is not public yet.** It is a separate tool, meant to be open source, and will be linked here once it is public. Until then, use the [test route](#try-it-with-the-test-route).
 
-1. In RuneLite, open your bank once, so that the plugin knows what is in it. Then open **Planner Route** in the side bar and press **Copy my account**.
+1. In RuneLite, open your bank once, so that the plugin knows what is in it. Then open **Multi questing** in the side bar and press **Copy my account**.
 2. Paste that text into the planner.
 3. The planner makes a route for that character: the quests you have left, from the levels and items you have.
 4. Copy the route in the planner.
@@ -56,13 +56,13 @@ Open [`demo/test-route.txt`](demo/test-route.txt), press **Copy raw file**, and 
 
 | Plugin | What it does | Without it |
 |---|---|---|
-| **Planner Route** | Leads the route: which quest is next, what to bring, when to go on to another quest | |
-| [Quest Helper](https://github.com/Zoinkwiz/quest-helper) | Can show the steps within a quest | Planner Route shows and marks the steps itself |
+| **Multi questing** | Leads the route: which quest is next, what to bring, when to go on to another quest | |
+| [Quest Helper](https://github.com/Zoinkwiz/quest-helper) | Can show the steps within a quest | Multi questing shows and marks the steps itself |
 | [Shortest Path](https://github.com/Skretzo/shortest-path) | Draws the way to each step, and tells which boats and teleports are on it | You still see the place on the maps and the game's arrow, but no path |
 
 Both are optional. Shortest Path works as soon as you install it.
 
-**Quest Helper does not follow the route yet.** For that it has to listen to other plugins, and the version on the Plugin Hub does not do so today (it is proposed in [2756](https://github.com/Zoinkwiz/quest-helper/pull/2756) and [2846](https://github.com/Zoinkwiz/quest-helper/pull/2846)). Until then Planner Route marks the steps itself, and you can open a quest in Quest Helper by hand.
+**Quest Helper does not follow the route yet.** For that it has to listen to other plugins, and the version on the Plugin Hub does not do so today (it is proposed in [2756](https://github.com/Zoinkwiz/quest-helper/pull/2756) and [2846](https://github.com/Zoinkwiz/quest-helper/pull/2846)). Until then Multi questing marks the steps itself, and you can open a quest in Quest Helper by hand.
 
 ## Development
 

@@ -262,7 +262,7 @@ public class PluginTest
 		load(visit("Rune Mysteries", "1"), visit("Cook's Assistant", "1"));
 		ticks(Conductor.SETTLE + 1);
 		assertEquals(Arrays.asList("Rune Mysteries"), sent("questhelper", "start"));
-		assertEquals("Planner Route", sent.get(0).getData().get("source"));
+		assertEquals("Multi questing", sent.get(0).getData().get("source"));
 		questHelperSays("Rune Mysteries");
 		ticks(1);
 		assertTrue(plugin.shown().lead.helper);

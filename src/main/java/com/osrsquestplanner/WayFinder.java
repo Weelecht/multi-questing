@@ -84,7 +84,7 @@ class WayFinder
 		if (config.worldMap())
 		{
 			mark = WorldMapPoint.builder().worldPoint(target).image(dot(spot.exact ? config.exactColour() : config.aboutColour(), spot.exact)).snapToEdge(true).jumpOnClick(true)
-				.name("Planner Route").tooltip((spot.exact ? "" : "About here: ") + label).build();
+				.name("Multi questing").tooltip((spot.exact ? "" : "About here: ") + label).build();
 			worldMap.add(mark);
 		}
 		if (config.path() && shortestPath.there())

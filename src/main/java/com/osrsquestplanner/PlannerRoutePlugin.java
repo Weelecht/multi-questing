@@ -196,7 +196,7 @@ public class PlannerRoutePlugin extends Plugin
 	{
 		running = true;
 		panel = new PlannerRoutePanel(new Actions());
-		button = NavigationButton.builder().tooltip("Planner Route").icon(icon()).priority(9).panel(panel).build();
+		button = NavigationButton.builder().tooltip("Multi questing").icon(icon()).priority(9).panel(panel).build();
 		toolbar.addNavigation(button);
 		overlays.add(stepOverlay);
 		overlays.add(sceneOverlay);
@@ -216,7 +216,7 @@ public class PlannerRoutePlugin extends Plugin
 				scene.readGround();
 			}
 		});
-		log.info("Planner Route is on");
+		log.info("Multi questing is on");
 	}
 
 	@Override
@@ -239,7 +239,7 @@ public class PlannerRoutePlugin extends Plugin
 			forget();
 			scene.forgetGround();
 			unsaved = false;
-			log.info("Planner Route is off");
+			log.info("Multi questing is off");
 		});
 	}
 

@@ -13,7 +13,7 @@ import net.runelite.client.plugins.PluginManager;
 public abstract class Connection
 {
 	/** What we call ourselves in messages. */
-	public static final String US = "Planner Route";
+	public static final String US = "Multi questing";
 
 	private final EventBus eventBus;
 	private final PluginManager plugins;

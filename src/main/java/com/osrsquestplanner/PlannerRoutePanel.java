@@ -93,7 +93,7 @@ class PlannerRoutePanel extends PluginPanel
 
 		JPanel top = column();
 		top.setBorder(BorderFactory.createEmptyBorder(8, 6, 6, 6));
-		JLabel name = label("Planner Route", Color.WHITE);
+		JLabel name = label("Multi questing", Color.WHITE);
 		name.setFont(FontManager.getRunescapeBoldFont());
 		top.add(name);
 		top.add(gap(6));
@@ -455,7 +455,7 @@ class PlannerRoutePanel extends PluginPanel
 	private void about()
 	{
 		content.add(gap(4));
-		content.add(text("This plugin only shows information. It never clicks, types or changes a menu, and it marks nothing during a fight.\n\nChoose what it shows in RuneLite's settings, under Planner Route.", Color.WHITE, INNER));
+		content.add(text("This plugin only shows information. It never clicks, types or changes a menu, and it marks nothing during a fight.\n\nChoose what it shows in RuneLite's settings, under Multi questing.", Color.WHITE, INNER));
 		content.add(gap(8));
 		content.add(text("Quest steps: Old School RuneScape Wiki, CC BY-NC-SA 3.0, shortened and adapted.\nExact places, ids and progress numbers: partly from Quest Helper, (c) 2020 Zoinkwiz, BSD 2-Clause.", QUIET, INNER));
 		content.add(gap(8));
