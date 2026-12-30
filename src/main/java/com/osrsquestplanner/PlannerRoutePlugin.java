@@ -72,7 +72,7 @@ import net.runelite.client.util.HotkeyListener;
  * nothing in the game's own windows. In fights it marks nothing.
  */
 @Slf4j
-@PluginDescriptor(name = Connection.US, description = "Follow a planned route through many quests: what to do now, what to bring and where to go next", tags = {"quest", "route", "guide", "planner", "ironman", "path"})
+@PluginDescriptor(name = Connection.US, description = "Do several quests at the same time along one planned route: what to do now, what to bring and where to go next", tags = {"quest", "multi-quest", "route", "guide", "planner", "path", "ironman", "main"})
 public class PlannerRoutePlugin extends Plugin
 {
 	static final String ROUTE = "route";
