@@ -47,6 +47,10 @@ class RouteFile
 		/** The teleport or other transport to take, or null for walking. */
 		String travel;
 		boolean boat;
+		/** The planner banks at this stop. */
+		boolean bank;
+		/** Coins that go at this stop besides what its shops ask: fares, fees, what a quest takes. Empty in an older route. */
+		List<Pay> pay;
 		List<Pickup> pickups;
 		List<Visit> visits;
 
@@ -54,6 +58,20 @@ class RouteFile
 		{
 			return RouteFile.spot(at, false);
 		}
+	}
+
+	static class Pay
+	{
+		/** What it is for, in a few words: the way of travel, the quest, the thing made. */
+		String what;
+		int coins;
+		/** "fare" and "errand" are paid on the way to the stop, "quest" in the steps of that quest, anything else somewhere at the stop. */
+		String kind;
+		/** For "quest": the quest, when what names something else. */
+		String quest;
+		/** The item that these coins buy inside a quest, or null: with the item there is nothing to pay. */
+		String item;
+		transient int[] ids = {};
 	}
 
 	static class Pickup
@@ -69,6 +87,10 @@ class RouteFile
 		int[] at;
 		boolean about;
 		List<String> needs;
+		/** For a shop: what one costs there at its usual stock, or 0 when the route does not say. */
+		int price;
+		/** What that shop takes when it is not coins, as the name of the item. */
+		String coin;
 	}
 
 	static class Part
@@ -80,7 +102,7 @@ class RouteFile
 	static class Visit
 	{
 		String quest;
-		/** Null for a quest. Other kinds, such as "diary", have no steps in the plugin yet and bring their own text in extra. */
+		/** Null for a quest. Other kinds, such as "diary" or "prep" (coins to earn or a trip to a shop first), have no steps in the plugin and bring their own text in extra. */
 		String kind;
 		/** Step numbers as "4-7,9". */
 		private String steps;
@@ -171,6 +193,15 @@ class RouteFile
 			s.place = clean(s.place);
 			s.area = clean(s.area);
 			s.travel = s.travel == null ? null : clean(s.travel);
+			s.pay = all(s.pay);
+			s.pay.removeIf(p -> p.coins <= 0);
+			for (Pay p : s.pay)
+			{
+				p.what = clean(p.what);
+				p.kind = clean(p.kind);
+				p.quest = p.quest == null ? null : clean(p.quest);
+				p.item = p.item == null ? null : clean(p.item);
+			}
 			s.pickups = all(s.pickups);
 			// Every pickup, training and line of text becomes a line of its own, like a numbered step.
 			left = within(left - s.pickups.size());
@@ -185,6 +216,8 @@ class RouteFile
 				p.parts.removeIf(x -> x.item == null || x.stock <= 0);
 				p.needs = all(p.needs);
 				p.needs.replaceAll(RouteFile::clean);
+				p.price = Math.max(0, p.price);
+				p.coin = p.coin == null ? null : clean(p.coin);
 			}
 			s.visits = all(s.visits);
 			for (Visit v : s.visits)

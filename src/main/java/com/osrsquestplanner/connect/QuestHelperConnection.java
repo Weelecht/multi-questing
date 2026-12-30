@@ -14,7 +14,9 @@ import net.runelite.client.plugins.PluginManager;
 
 /**
  * Asks Quest Helper to show a quest, and hears which one it shows. The messages are those of its pull requests 2756 ("start") and 2846
- * ("selected"). As long as Quest Helper has neither, the bridge in our developer client answers for it (runelite/client).
+ * ("selected"). Quest Helper on the Plugin Hub has neither yet (both were still open on 30 December 2026), so there nobody answers: the
+ * player opens the quest in Quest Helper by hand, and the plugin says which one. The bridge in our developer client answers for it
+ * (runelite/client).
  */
 @Singleton
 public class QuestHelperConnection extends Connection

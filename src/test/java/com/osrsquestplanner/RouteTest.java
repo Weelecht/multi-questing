@@ -162,7 +162,7 @@ public class RouteTest
 
 	private static Next next(Tracker t, boolean helper, Guide.Step theirs)
 	{
-		return Shown.of(t, new Bag(), null, new Shown.Lead(helper, false, false, null, false), theirs).next;
+		return Shown.of(t, new Bag(), null, new Shown.Lead(helper, null, false, null, false, null), theirs).next;
 	}
 
 	/** Every orange warning is followed by the red part, and nothing dangerous comes without a warning. */
@@ -196,9 +196,12 @@ public class RouteTest
 		assertTrue(n.foes, n.foes.startsWith("Elvarg (level 83)"));
 	}
 
-	/** While Quest Helper leads: only for the very next step of the part, and else what comes after the part. */
+	/**
+	 * While Quest Helper guides: the monsters of the whole part are in the box from its first step on, and what comes next is always what
+	 * comes after the part, whichever step of it Quest Helper shows.
+	 */
 	@Test
-	public void warnsWithinAPartOfQuestHelper()
+	public void warnsForAWholePartOfQuestHelper()
 	{
 		Tracker t = new Tracker(route(visit("Priest in Peril", "3-20"), visit("Rune Mysteries", "1")));
 		int fight = 0;
@@ -213,7 +216,134 @@ public class RouteTest
 		Next bare = next(new Tracker(route(visit("Priest in Peril", "1-2"))), false, null);
 		assertTrue(bare.danger && bare.fight);
 		assertEquals("not twice that it is a fight", "", bare.action);
-		assertTrue("Quest Helper is one step before it", next(t, true, t.route.lines.get(fight - 1).step).danger);
+		Next near = next(t, true, t.route.lines.get(fight - 1).step);
+		assertFalse("the same when Quest Helper is one step before the fight", near.danger);
+		assertEquals(far.action, near.action);
+		Shown part = Shown.of(t, new Bag(), null, new Shown.Lead(true, null, false, null, false, null), null);
+		assertTrue("the fight of this part is in the box from the start", part.fight);
+		assertTrue(part.foes.containsAll(t.route.lines.get(fight).step.foes));
+	}
+
+	/**
+	 * While Quest Helper guides, the box is about the whole part of the quest. Our own count of the steps inside it changes nothing in it:
+	 * not the number, not the items, not the monsters, not what comes next.
+	 */
+	@Test
+	public void thePlanDoesNotChangeInsideAPart()
+	{
+		for (String[] part : new String[][]{visit("Dragon Slayer I", "6-28"), visit("Priest in Peril", "3-20"), visit("Pandemonium", "1-18"), visit("Cook's Assistant", "1-5")})
+		{
+			Tracker t = new Tracker(route(visit("Rune Mysteries", "1"), part, visit("Rune Mysteries", "2-3")));
+			TestData.Game game = new TestData.Game();
+			t.done();
+			Shown.Lead lead = new Shown.Lead(true, part[0], true, null, false, null, false, null);
+			Shown first = Shown.of(t, new Bag(), null, lead, null);
+			assertNotNull(first.until);
+			int end = t.route.endOfRun(t.position());
+			while (t.position() < end - 1)
+			{
+				t.done();
+				t.look(game);
+				Shown s = Shown.of(t, new Bag(), null, lead, t.current().step);
+				assertEquals(part[0], first.number, s.number);
+				assertEquals(first.until, s.until);
+				assertEquals(first.place, s.place);
+				assertEquals(first.fight, s.fight);
+				assertEquals(first.foes, s.foes);
+				assertEquals(names(first.needs), names(s.needs));
+				assertTrue(part[0] + " step " + t.current().step.n, first.next == null ? s.next == null : first.next.same(s.next));
+			}
+			assertEquals("2.1", first.number);
+		}
+	}
+
+	/** A step of the route with made-up items in place of its own, so that the test does not depend on the quest data. */
+	private static void give(Line l, String... items)
+	{
+		Guide.Step s = GSON.fromJson("{\"chat\":[],\"foes\":[],\"notes\":[],\"npcs\":[],\"objects\":[],\"take\":[]}", Guide.Step.class);
+		s.n = l.step.n;
+		s.text = l.step.text;
+		s.items = java.util.Arrays.stream(items).map(i -> GSON.fromJson(i, Guide.Item.class)).collect(java.util.stream.Collectors.toList());
+		l.step = s;
+	}
+
+	private static java.util.List<String> names(java.util.List<Shown.Need> needs)
+	{
+		return needs.stream().map(n -> n.name).collect(java.util.stream.Collectors.toList());
+	}
+
+	/**
+	 * A saw that lies in the quest's own village is not something to bring. While Quest Helper guides we ask only for what has to be brought,
+	 * for the whole part and for the stop after it. Our own steps name everything, but never call "missing" what the quest hands out.
+	 */
+	@Test
+	public void asksOnlyForWhatTheQuestDoesNotHandOut()
+	{
+		Tracker t = new Tracker(route(visit("Rune Mysteries", "1-2"), visit("Cook's Assistant", "1-2")));
+		give(t.route.lines.get(0), "{\"name\":\"Saw\",\"quantity\":1,\"ids\":[8794],\"here\":true}", "{\"name\":\"Steel bar\",\"quantity\":1,\"ids\":[2353]}");
+		give(t.route.lines.get(1), "{\"name\":\"Nails\",\"quantity\":6,\"ids\":[4819],\"here\":true}");
+		give(t.route.lines.get(2), "{\"name\":\"Rope\",\"quantity\":2,\"ids\":[954]}", "{\"name\":\"Crowbar\",\"quantity\":1,\"ids\":[31984],\"here\":true}");
+		give(t.route.lines.get(3), "{\"name\":\"Egg\",\"quantity\":1,\"ids\":[1944]}");
+
+		Shown ours = Shown.of(t, new Bag(), null);
+		assertEquals(Shown.ITEMS, ours.itemsHeading());
+		assertEquals(java.util.Arrays.asList("Saw", "Steel bar"), names(ours.needs));
+		assertEquals(Shown.IN_QUEST, ours.needs.get(0).state(true));
+		assertEquals("not shown as missing", Bag.Have.UNKNOWN, ours.needs.get(0).look());
+		assertEquals("missing", ours.needs.get(1).state(true));
+		assertEquals(Bag.Have.MISSING, ours.needs.get(1).look());
+		assertNull("the next step only needs what the quest hands out", ours.next.items());
+
+		Shown theirs = Shown.of(t, new Bag(), null, new Shown.Lead(true, "Rune Mysteries", false, null, false, null), null);
+		assertEquals(Shown.BRING, theirs.itemsHeading());
+		assertEquals("of the whole part, without the saw and the nails", java.util.Arrays.asList("Steel bar"), names(theirs.needs));
+		assertTrue(theirs.next.stop);
+		assertEquals("everything to bring for the next stop", "2 Rope, Egg", theirs.next.items());
+	}
+
+	/**
+	 * The route gets a saw first, although it lies where the quest itself sends you: with Quest Helper as the guide that errand is left out,
+	 * and what is got only to make such a thing as well. More than the quest hands out is still fetched, and our own steps fetch everything.
+	 */
+	@Test
+	public void leavesToQuestHelperWhatTheQuestHandsOut()
+	{
+		String pickups = "{\"item\":\"Saw\",\"quantity\":1,\"stock\":1,\"how\":\"spawn\"},{\"item\":\"Bowl\",\"quantity\":1,\"how\":\"spawn\",\"parts\":[{\"item\":\"Bowl of water\",\"stock\":1}]},"
+			+ "{\"item\":\"Bowl of water\",\"quantity\":1,\"how\":\"make\"},{\"item\":\"Plank\",\"quantity\":5,\"how\":\"shop\"},{\"item\":\"Egg\",\"quantity\":1,\"how\":\"spawn\"}";
+		Tracker t = new Tracker(Route.of(RouteFile.parse(GSON, "{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":["
+			+ "{\"n\":1,\"place\":\"One\",\"at\":[3200,3200,0],\"pickups\":[" + pickups + "],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1\"}]}]}"), GUIDE));
+		Line step = t.route.lines.get(t.route.lines.size() - 1);
+		give(step, "{\"name\":\"Saw\",\"quantity\":1,\"ids\":" + java.util.Arrays.toString(GUIDE.itemIds("Saw")) + ",\"here\":true}", "{\"name\":\"Bowl of water\",\"quantity\":1,\"ids\":" + java.util.Arrays.toString(GUIDE.itemIds("Bowl of water")) + ",\"here\":true}",
+			"{\"name\":\"Plank\",\"quantity\":2,\"ids\":" + java.util.Arrays.toString(GUIDE.itemIds("Plank")) + ",\"here\":true}", "{\"name\":\"Egg\",\"quantity\":1,\"ids\":" + java.util.Arrays.toString(GUIDE.itemIds("Egg")) + "}");
+		t.route.findHandedOut();
+		assertEquals("saw, bowl, bowl of water: yes. Five planks are more than the quest has, and the egg is to bring", java.util.Arrays.asList(true, true, true, false, false),
+			t.route.lines.stream().filter(l -> l.kind == Line.Kind.PICKUP).map(l -> l.inQuest).collect(java.util.stream.Collectors.toList()));
+		TestData.Game game = new TestData.Game();
+		t.look(game);
+		assertEquals("our own steps fetch everything", "Saw", t.current().item);
+		t.guided(true);
+		assertTrue(moves(t, game));
+		assertEquals("with Quest Helper the route goes on to what has to be brought", "Plank", t.current().item);
+		assertEquals("nothing is ticked for it", 0, t.count(Tracker.Tick.DONE));
+		assertEquals(java.util.Arrays.asList("Egg", null), t.ahead(t.position(), 9).stream().map(l -> l.item).collect(java.util.stream.Collectors.toList()));
+		t.guided(false);
+		t.look(game);
+		assertEquals("and comes back for it when the player switches to our own steps", 5, t.ahead(-1, 9).stream().filter(l -> l.kind == Line.Kind.PICKUP).count());
+	}
+
+	/** While Quest Helper guides, the signs on the maps are for the plan: where each later part of a quest begins, not every step in it. */
+	@Test
+	public void thePlanLeavesOutTheStepsInsideAQuest()
+	{
+		Tracker t = new Tracker(route(visit("Dragon Slayer I", "1-4"), visit("Cook's Assistant", "1-3"), visit("Dragon Slayer I", "5-6")));
+		java.util.List<Line> plan = t.aheadParts(5);
+		assertEquals(2, plan.size());
+		assertEquals("Cook's Assistant", plan.get(0).title);
+		assertEquals(1, plan.get(0).step.n);
+		assertEquals("Dragon Slayer I", plan.get(1).title);
+		assertEquals(5, plan.get(1).step.n);
+		assertEquals("our own steps show each one", 5, t.ahead(t.position(), 5).size());
+		assertEquals(2, t.ahead(t.position(), 5).get(0).step.n);
 	}
 
 	@Test
@@ -227,6 +357,9 @@ public class RouteTest
 		one.put(2, down);
 		String said = Hint.of(one, at, here).replaceAll("<col=[^>]*>|</col>", "");
 		assertEquals("2. Climb down the ladder</br>Bring: 2 Rope</br>100 tiles east", said);
+		down.step.items = java.util.Arrays.asList(GSON.fromJson("{\"name\":\"Rope\",\"quantity\":2,\"ids\":[954],\"here\":true}", Guide.Item.class));
+		assertEquals("found there: nothing to bring", "2. Climb down the ladder</br>100 tiles east", Hint.of(one, at, here).replaceAll("<col=[^>]*>|</col>", ""));
+		down.step.items = java.util.Arrays.asList(GSON.fromJson("{\"name\":\"Rope\",\"quantity\":2,\"ids\":[954]}", Guide.Item.class));
 		Line egg = eggs(egg(2, 0), egg(1, 0)).route.lines.get(0);
 		one.put(3, egg);
 		said = Hint.of(one, new Spot(3300, 3200, 1, false, "tower", null), here).replaceAll("<col=[^>]*>|</col>", "");
@@ -434,6 +567,26 @@ public class RouteTest
 	{
 		t.look(game);
 		return t.advance(game) | t.advance(game);
+	}
+
+	/** Something to get comes first: it is the goal, and Quest Helper is not asked for the quest until the player has it or goes on by hand. */
+	@Test
+	public void theGoalIsWhatIsStillToGet()
+	{
+		Tracker t = eggs(egg(1, 1), egg(1, 2));
+		TestData.Game game = new TestData.Game();
+		assertFalse(moves(t, game));
+		assertEquals(Line.Kind.PICKUP, t.goal().kind);
+		assertTrue("no quest for Quest Helper yet", t.helpers().isEmpty());
+		game.bag.put(EGG, 1);
+		assertTrue(moves(t, game));
+		assertEquals(Line.Kind.STEP, t.goal().kind);
+		assertEquals(java.util.Collections.singletonList("Rune Mysteries"), t.helpers());
+		t.done();
+		assertEquals("the second egg", Line.Kind.PICKUP, t.goal().kind);
+		assertTrue(t.helpers().isEmpty());
+		t.done();
+		assertEquals("Done lets the player go on without it", java.util.Collections.singletonList("Rune Mysteries"), t.helpers());
 	}
 
 	@Test

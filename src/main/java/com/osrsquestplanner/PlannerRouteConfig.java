@@ -14,11 +14,11 @@ public interface PlannerRouteConfig extends Config
 {
 	String GROUP = "plannerroute";
 
+	/** AUTO keeps its name: it is what RuneLite saved for everybody who had the plugin before Quest Helper became the guide. */
 	enum Guiding
 	{
-		AUTO("Quest Helper if it answers", Conductor.Guiding.AUTO),
-		OWN("Our own marks", Conductor.Guiding.OWN),
-		ALWAYS("Always Quest Helper", Conductor.Guiding.ALWAYS);
+		AUTO("Quest Helper", Conductor.Guiding.HELPER),
+		OWN("Our own steps", Conductor.Guiding.OWN);
 
 		private final String words;
 		final Conductor.Guiding rule;
@@ -36,10 +36,10 @@ public interface PlannerRouteConfig extends Config
 		}
 	}
 
-	@ConfigSection(name = "What to show", description = "Switch each kind of marking on or off", position = 0)
+	@ConfigSection(name = "What to show", description = "Switch each kind of marking on or off. People, objects, places and answers inside a quest are only marked when Quest Helper does not guide it", position = 0)
 	String show = "show";
 
-	@ConfigSection(name = "Other plugins", description = "Plugins that this one works with, if you have them", position = 1)
+	@ConfigSection(name = "Quest Helper and Shortest Path", description = "The plugins that this one works with: Quest Helper guides each quest, Shortest Path draws the way", position = 1)
 	String others = "others";
 
 	@ConfigSection(name = "Colours", description = "Colours of the markings", position = 2)
@@ -51,7 +51,7 @@ public interface PlannerRouteConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "guiding", name = "Quest steps", description = "Who marks people, places and answers during a quest.<br>Quest Helper if it answers: it needs a version that listens to other plugins", position = 1, section = others)
+	@ConfigItem(keyName = "guiding", name = "Guide inside a quest", description = "Who guides you inside a quest.<br>Quest Helper: it shows the people, places, items and answers. This plugin shows which quest to open there, how far to do it, what to bring and what comes next.<br>Our own steps: this plugin marks the steps itself. It also does that when Quest Helper is not there", position = 1, section = others)
 	default Guiding guiding()
 	{
 		return Guiding.AUTO;
@@ -134,6 +134,18 @@ public interface PlannerRouteConfig extends Config
 
 	@ConfigItem(keyName = "inventory", name = "Items you carry", description = "Mark the items this step uses", position = 11, section = show)
 	default boolean inventory()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "shop", name = "Shop items", description = "In a shop, outline the items that the route wants bought, with how many more.<br>A list beside the window says when the shop has too few, or your coins are", position = 12, section = show)
+	default boolean shop()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "coins", name = "Coins to take", description = "Say in the box about how many coins the coming purchases, fares and fees take, up to the next bank.<br>With the bank open the coins are marked there until you carry enough.", position = 16, section = show)
+	default boolean coins()
 	{
 		return true;
 	}

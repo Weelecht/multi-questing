@@ -95,9 +95,10 @@ class MinimapOverlay extends Overlay
 				walk(g, view, middle, ahead.legs.get(i));
 			}
 		}
-		if (s.line.spot != null)
+		Spot spot = plugin.marked();
+		if (spot != null)
 		{
-			boolean exact = s.line.spot.exact;
+			boolean exact = spot.exact;
 			Color colour = exact ? config.exactColour() : config.aboutColour();
 			if (dot == null || exact != dotExact || !colour.equals(dotColour))
 			{

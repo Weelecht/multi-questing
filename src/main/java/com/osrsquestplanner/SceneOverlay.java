@@ -90,11 +90,12 @@ class SceneOverlay extends Overlay
 			}
 			names.forEach((p, all) -> tile(g, p, exact, "Take " + String.join(", ", all)));
 		}
-		if (config.tile() && !marked && s.line.spot != null)
+		Spot spot = plugin.marked();
+		if (config.tile() && !marked && spot != null)
 		{
 			for (LocalPoint p : scene.places())
 			{
-				if (s.line.spot.exact)
+				if (spot.exact)
 				{
 					tile(g, p, exact, "Here");
 				}

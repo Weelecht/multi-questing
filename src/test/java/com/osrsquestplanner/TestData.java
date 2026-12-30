@@ -57,6 +57,117 @@ class TestData
 		return text(GUIDE.quests().stream().map(q -> visit(q.name.replace("\"", ""), "1-" + q.steps())).collect(Collectors.toList()).toArray(new String[0][]));
 	}
 
+	/**
+	 * The words of the box for this, one line of the box on each line, as StepOverlay draws them. Without the transport part, which is
+	 * about the way and not about the step. PluginTest checks that the box really says this.
+	 */
+	static String box(Shown s, boolean bankSeen)
+	{
+		if (s == null)
+		{
+			return "";
+		}
+		java.util.List<String> out = new java.util.ArrayList<>();
+		out.add(s.number + ": " + s.title);
+		out.add("of " + s.stops);
+		out.add(s.place);
+		if (s.lead.paused)
+		{
+			out.add("The route waits: you chose " + s.lead.chosen + " in Quest Helper.");
+			out.add("Press Go on in the side panel to return to the route.");
+		}
+		if (s.until != null)
+		{
+			if (s.lead.open != null)
+			{
+				out.add("Open " + s.lead.open + " in Quest Helper.");
+			}
+			else if (s.lead.quest != null)
+			{
+				out.add("Quest Helper: " + s.lead.quest);
+			}
+			out.add("Until: " + Shown.cut(s.until, StepOverlay.LONGEST_UNTIL));
+			if (s.lead.probablyOver)
+			{
+				out.add(StepOverlay.PROBABLY);
+			}
+		}
+		else
+		{
+			out.add(Shown.cut(s.text, StepOverlay.LONGEST_TEXT));
+			if (s.ours() && s.lead.quest != null && s.line.diary)
+			{
+				out.add("Also in Quest Helper, under " + s.lead.quest + ". It may show another task first.");
+			}
+			if (s.inBank())
+			{
+				out.add("You have this in your bank. No need to get it.");
+			}
+		}
+		if (!s.foes.isEmpty() || s.fight)
+		{
+			out.add(s.foes.isEmpty() ? (s.until != null ? "A fight in this part." : "This step is a fight.") : s.until != null ? "Monsters in this part" : "Monsters");
+			s.foes.stream().limit(StepOverlay.MOST_FOES).forEach(f -> out.add(f.name + (f.must ? "" : " (no need to kill)") + (f.level > 0 ? " level " + f.level : "")));
+			if (s.foes.size() > StepOverlay.MOST_FOES)
+			{
+				out.add("and " + (s.foes.size() - StepOverlay.MOST_FOES) + " more, see the side panel");
+			}
+		}
+		if (s.check != null)
+		{
+			out.add("Check first " + s.check);
+		}
+		if (s.about != null && !s.lead.helper && s.until == null)
+		{
+			out.add(s.about);
+		}
+		if (s.way != null && !s.lead.helper && s.until == null)
+		{
+			out.add(s.way);
+		}
+		if (!s.needs.isEmpty())
+		{
+			out.add(s.itemsHeading());
+			s.needs.stream().limit(StepOverlay.MOST_ITEMS).forEach(n -> out.add(n.label() + " " + n.state(bankSeen)));
+			if (s.needs.size() > StepOverlay.MOST_ITEMS)
+			{
+				out.add("and " + (s.needs.size() - StepOverlay.MOST_ITEMS) + " more, see the side panel");
+			}
+		}
+		int answers = s.lead.helper || s.until != null ? 0 : s.answers.size();
+		s.answers.stream().limit(Math.min(StepOverlay.MOST_ANSWERS, answers)).forEach(a -> out.add("Answer " + a));
+		if (answers > StepOverlay.MOST_ANSWERS)
+		{
+			out.add("and more answers, see the side panel");
+		}
+		Next n = s.next;
+		if (n != null && n.danger)
+		{
+			out.add(n.fight ? "Next: a fight" : "Next: monsters around");
+			if (n.way != null)
+			{
+				out.add(n.way + ", then:");
+			}
+			if (!n.action.isEmpty())
+			{
+				out.add(n.action);
+			}
+			if (n.foes != null)
+			{
+				out.add(n.foes);
+			}
+		}
+		else if (n != null)
+		{
+			out.add("Next: " + n.action);
+		}
+		if (n != null && n.items() != null)
+		{
+			out.add((n.stop ? "Bring next: " : "Needs: ") + n.items());
+		}
+		return String.join("\n", out);
+	}
+
 	/** A game that shows what the test says. */
 	static class Game implements Facts
 	{

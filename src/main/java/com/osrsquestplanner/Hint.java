@@ -32,10 +32,11 @@ class Hint
 			String words = Shown.cut(Next.action(l), LONGEST);
 			out.add(colour(e.getKey() + ". ", NUMBER) + (Next.dangerous(l) ? colour(plain(words), DANGER) : plain(words)));
 			// With several steps here it is about what to do; the items come with each step.
-			if (steps.size() == 1 && l.step != null && !l.step.items.isEmpty())
+			List<Guide.Item> bring = l.step == null ? new ArrayList<>() : l.step.items.stream().filter(i -> !i.here).collect(Collectors.toList());
+			if (steps.size() == 1 && !bring.isEmpty())
 			{
-				out.add(colour("Bring: " + plain(l.step.items.stream().limit(MOST_ITEMS).map(i -> (i.quantity > 1 ? i.quantity + " " : "") + i.name).collect(Collectors.joining(", ")))
-					+ (l.step.items.size() > MOST_ITEMS ? " and " + (l.step.items.size() - MOST_ITEMS) + " more" : ""), ITEMS));
+				out.add(colour("Bring: " + plain(bring.stream().limit(MOST_ITEMS).map(i -> (i.quantity > 1 ? i.quantity + " " : "") + i.name).collect(Collectors.joining(", ")))
+					+ (bring.size() > MOST_ITEMS ? " and " + (bring.size() - MOST_ITEMS) + " more" : ""), ITEMS));
 			}
 		});
 		if (steps.size() > MOST_STEPS)

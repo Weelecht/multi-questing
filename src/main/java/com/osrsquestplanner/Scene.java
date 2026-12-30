@@ -214,6 +214,59 @@ class Scene
 		objects = things;
 	}
 
+	/**
+	 * After look: also everybody and everything that opens this shop, so that the player sees whom to buy from. A shop can have a keeper and
+	 * an assistant, or be a stall or a chest. at: where the shop is, or null. People only around it: a keeper's number can be used in two towns.
+	 */
+	void sellers(Guide.Shop shop, Spot at)
+	{
+		WorldView view = client.getTopLevelWorldView();
+		if (shop == null || view == null)
+		{
+			return;
+		}
+		if (shop.npcs.length > 0)
+		{
+			List<NPC> found = new ArrayList<>(people);
+			for (NPC n : view.npcs())
+			{
+				if (n != null && !found.contains(n) && sells(n, shop, at))
+				{
+					found.add(n);
+				}
+			}
+			people = found;
+		}
+		if (shop.objects.length > 0 && at != null)
+		{
+			List<TileObject> things = new ArrayList<>(objects);
+			for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(at.x, at.y, at.plane)))
+			{
+				LocalPoint p = LocalPoint.fromWorld(view, w);
+				if (p != null && w.getPlane() == view.getPlane())
+				{
+					search(view.getScene().getTiles()[w.getPlane()], p, shop.objects, things);
+				}
+			}
+			objects = things;
+		}
+	}
+
+	private boolean sells(NPC n, Guide.Shop shop, Spot at)
+	{
+		NPCComposition c = n.getTransformedComposition();
+		if (!has(shop.npcs, n.getId()) && (c == null || !has(shop.npcs, c.getId())))
+		{
+			return false;
+		}
+		if (at == null)
+		{
+			return true;
+		}
+		WorldPoint w = WorldPoint.fromLocalInstance(client, n.getLocalLocation());
+		return w != null && new Spot(w.getX(), w.getY(), w.getPlane()).distance(at) <= AROUND_PERSON;
+	}
+
 	private List<Ground> ground(WorldView view, int[] take, Line line, List<Line> toGet)
 	{
 		Set<Integer> now = new HashSet<>();

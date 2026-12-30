@@ -38,6 +38,12 @@ class Line
 	int stock;
 	/** What this ingredient becomes. With enough of one of these there is no need for it. */
 	List<Part> parts = Collections.emptyList();
+	/** For something bought: who or what opens the shop, or null when the plugin does not know. */
+	Guide.Shop seller;
+	/** A quest at this same stop hands this out itself, and Quest Helper has that quest: it sends the player for it at the right moment. */
+	boolean inQuest;
+	/** A task of an achievement diary. Quest Helper has the diary, but not this one task alone: our own text stays. */
+	boolean diary;
 
 	static class Part
 	{
@@ -70,6 +76,33 @@ class Line
 	boolean owned(Facts facts)
 	{
 		return kind == Kind.PICKUP && stock > 0 && ((ids.length > 0 && facts.owned(ids) >= stock) || parts.stream().anyMatch(p -> p.ids.length > 0 && facts.owned(p.ids) >= p.stock));
+	}
+
+	/** For a pickup: how many to have with you, carried or worn, before it counts as got. That is what is fetched here, never more than the route wants owned. */
+	int toCarry()
+	{
+		return Math.max(1, stock > 0 ? Math.min(quantity, stock) : quantity);
+	}
+
+	/** Whether there is enough of what this ingredient becomes, wherever it is. */
+	boolean made(Facts facts)
+	{
+		return kind == Kind.PICKUP && stock > 0 && parts.stream().anyMatch(p -> p.ids.length > 0 && facts.owned(p.ids) >= p.stock);
+	}
+
+	/**
+	 * Whether this pickup is behind the player: enough is owned for what is still to come, and what is fetched here is with them. In the bank
+	 * alone is not enough for that: see banked. Only for a route that says how many to own.
+	 */
+	boolean got(Facts facts)
+	{
+		return kind == Kind.PICKUP && stock > 0 && (made(facts) || (ids.length > 0 && facts.owned(ids) >= stock && facts.carried(ids) >= toCarry()));
+	}
+
+	/** Enough is owned, but it is in the bank or carried as notes: nothing to buy, something to take out. */
+	boolean banked(Facts facts)
+	{
+		return kind == Kind.PICKUP && stock > 0 && ids.length > 0 && !made(facts) && facts.owned(ids) >= stock && facts.carried(ids) < toCarry();
 	}
 
 	boolean fight()

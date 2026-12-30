@@ -24,11 +24,11 @@ import net.runelite.client.ui.overlay.components.PanelComponent;
 class StepOverlay extends OverlayPanel
 {
 	private static final int WIDTH = 240;
-	private static final int LONGEST_TEXT = 280;
-	private static final int LONGEST_UNTIL = 90;
-	private static final int MOST_ITEMS = 6;
-	private static final int MOST_ANSWERS = 5;
-	private static final int MOST_FOES = 5;
+	static final int LONGEST_TEXT = 280;
+	static final int LONGEST_UNTIL = 90;
+	static final int MOST_ITEMS = 6;
+	static final int MOST_ANSWERS = 5;
+	static final int MOST_FOES = 5;
 	private static final int MOST_RIDES = 4;
 	private static final Color GOOD = new Color(110, 220, 120);
 	private static final Color BANK = new Color(240, 220, 100);
@@ -37,6 +37,7 @@ class StepOverlay extends OverlayPanel
 	private static final Color DANGER = new Color(220, 50, 40);
 	private static final Color WARNING = new Color(255, 150, 40);
 	private static final Color HEADING = new Color(230, 200, 120);
+	static final String PROBABLY = "Probably done here. Press Next in the side panel.";
 	static final String BACK = "<";
 	static final String FORWARD = ">";
 
@@ -129,46 +130,63 @@ class StepOverlay extends OverlayPanel
 		line(s.place, QUIET);
 		if (s.lead.paused)
 		{
-			line(s.lead.chosen == null ? "The route waits: you closed Quest Helper." : "The route waits: you chose " + s.lead.chosen + " in Quest Helper.", BANK);
+			line("The route waits: you chose " + s.lead.chosen + " in Quest Helper.", BANK);
 			line("Press Go on in the side panel to return to the route.", QUIET);
 		}
 		if (s.until != null)
 		{
-			// Only what Quest Helper does not know: where our route leaves this quest.
+			// Only what Quest Helper does not know: where our route leaves this quest. These lines stay as they are for the whole part.
+			if (s.lead.open != null)
+			{
+				line("Open " + s.lead.open + " in Quest Helper.", BANK);
+			}
+			else if (s.lead.quest != null)
+			{
+				line("Quest Helper: " + s.lead.quest, QUIET);
+			}
 			line("Until: " + Shown.cut(s.until, LONGEST_UNTIL), Color.WHITE);
 			if (s.lead.probablyOver)
 			{
-				line("Probably done here. Press Next in the side panel.", BANK);
+				line(PROBABLY, BANK);
 			}
 		}
 		else
 		{
-			line(Shown.cut(s.text, LONGEST_TEXT), Color.WHITE);
-			if (s.inBank())
+			line(Shown.cut(s.words(), LONGEST_TEXT), Color.WHITE);
+			if (s.ours() && s.lead.quest != null && s.line.diary)
+			{
+				// A task of a diary: Quest Helper has the diary, but may show another of its tasks first. Ours is the one that counts here.
+				line("Also in Quest Helper, under " + s.lead.quest + ". It may show another task first.", QUIET);
+			}
+			if (s.goal.note != null)
+			{
+				line(s.goal.note, BANK);
+			}
+			else if (s.inBank())
 			{
 				line("You have this in your bank. No need to get it.", BANK);
 			}
 		}
-		if (s.lead.silent)
+		if (s.coins != null)
 		{
-			line("Quest Helper does not show this quest, so these are our own marks.", QUIET);
+			line(s.coins, s.coinsQuiet ? QUIET : BANK);
 		}
 		danger(s);
 		if (s.check != null)
 		{
 			pair("Check first", s.check, BANK);
 		}
-		if (s.about != null && !s.lead.helper)
+		if (s.about != null && !s.lead.helper && s.until == null)
 		{
 			line(s.about, config.aboutColour());
 		}
-		if (s.way != null && !s.lead.helper)
+		if (s.way != null && !s.lead.helper && s.until == null)
 		{
 			line(s.way, QUIET);
 		}
 		items(s);
 		transport();
-		int answers = s.lead.helper ? 0 : s.answers.size();
+		int answers = s.lead.helper || s.until != null ? 0 : s.answers.size();
 		for (int i = 0; i < Math.min(MOST_ANSWERS, answers); i++)
 		{
 			line("Answer " + s.answers.get(i), new Color(130, 200, 255));
@@ -177,14 +195,14 @@ class StepOverlay extends OverlayPanel
 		{
 			line("and more answers, see the side panel", QUIET);
 		}
-		next(s.next);
+		next(s.next, s.goal.holds);
 		Dimension size = super.render(graphics);
 		buttons = row;
 		return size;
 	}
 
 	/** What comes after this: two quiet lines, or an orange part when it is dangerous, so that there is time to get ready. */
-	private void next(Next n)
+	private void next(Next n, boolean first)
 	{
 		warning.getChildren().clear();
 		if (n == null)
@@ -210,11 +228,12 @@ class StepOverlay extends OverlayPanel
 		}
 		else
 		{
-			add(to, "Next: " + n.action, QUIET);
+			// While something is still to get, what comes after it is only a word in grey.
+			add(to, (first ? "Then: " : "Next: ") + n.action, QUIET);
 		}
 		if (n.items() != null)
 		{
-			add(to, "Needs: " + n.items(), colour(n.have()));
+			add(to, (n.stop ? "Bring next: " : "Needs: ") + n.items(), colour(n.have()));
 		}
 		if (n.danger)
 		{
@@ -227,24 +246,27 @@ class StepOverlay extends OverlayPanel
 		return h == Bag.Have.CARRIED ? GOOD : h == Bag.Have.BANK || h == Bag.Have.NOTED ? BANK : h == Bag.Have.MISSING ? BAD : QUIET;
 	}
 
-	/** Who you fight or meet here; nothing when there is no one. */
+	/** Who you fight or meet here; nothing when there is no one. Only who it is: how to fight is not for a plugin to say. */
 	private void danger(Shown s)
 	{
 		danger.getChildren().clear();
-		if (s.foes.isEmpty() && !s.fight)
+		// While Quest Helper guides it is about this whole part of the quest, so that you can get ready for it.
+		boolean part = s.until != null;
+		List<Guide.Foe> foes = s.foes;
+		if (foes.isEmpty() && !s.fight)
 		{
 			return;
 		}
-		danger.getChildren().add(LineComponent.builder().left(s.foes.isEmpty() ? "This step is a fight." : "Monsters").leftColor(BAD).build());
-		for (int i = 0; i < Math.min(MOST_FOES, s.foes.size()); i++)
+		danger.getChildren().add(LineComponent.builder().left(foes.isEmpty() ? (part ? "A fight in this part." : "This step is a fight.") : part ? "Monsters in this part" : "Monsters").leftColor(BAD).build());
+		for (int i = 0; i < Math.min(MOST_FOES, foes.size()); i++)
 		{
-			Guide.Foe f = s.foes.get(i);
+			Guide.Foe f = foes.get(i);
 			danger.getChildren().add(LineComponent.builder().left(f.name + (f.must ? "" : " (no need to kill)")).leftColor(f.must ? Color.WHITE : QUIET)
 				.right(f.level > 0 ? "level " + f.level : "").rightColor(f.must ? BANK : QUIET).build());
 		}
-		if (s.foes.size() > MOST_FOES)
+		if (foes.size() > MOST_FOES)
 		{
-			danger.getChildren().add(LineComponent.builder().left("and " + (s.foes.size() - MOST_FOES) + " more, see the side panel").leftColor(QUIET).build());
+			danger.getChildren().add(LineComponent.builder().left("and " + (foes.size() - MOST_FOES) + " more, see the side panel").leftColor(QUIET).build());
 		}
 		panelComponent.getChildren().add(danger);
 	}
@@ -312,12 +334,12 @@ class StepOverlay extends OverlayPanel
 		{
 			return;
 		}
-		items.getChildren().add(LineComponent.builder().left(Shown.ITEMS).leftColor(HEADING).build());
+		items.getChildren().add(LineComponent.builder().left(s.itemsHeading()).leftColor(HEADING).build());
 		for (int i = 0; i < Math.min(MOST_ITEMS, s.needs.size()); i++)
 		{
 			Shown.Need n = s.needs.get(i);
 			items.getChildren().add(LineComponent.builder().left(n.label()).right(n.state(plugin.bankSeen()))
-				.rightColor(colour(n.have)).build());
+				.rightColor(colour(n.look())).build());
 		}
 		if (s.needs.size() > MOST_ITEMS)
 		{

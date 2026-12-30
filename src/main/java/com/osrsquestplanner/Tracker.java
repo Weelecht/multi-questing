@@ -22,6 +22,8 @@ class Tracker
 
 	/** You have arrived when you are this close to the middle of a stop, or to one of its steps. */
 	static final int ARRIVED = 20;
+	/** Further than this from a shop or an item's place, the player has left it: what was got there is not asked for again. */
+	static final int LEFT = 15;
 	private static final int UNDO = 100;
 	private static final String VERSION = "1";
 
@@ -39,10 +41,15 @@ class Tracker
 	private boolean beforeBank;
 	/** Pickups further on that the player needs no more: what they are for is there already. */
 	private final BitSet spare = new BitSet();
+	private boolean guided;
 	/** Lines that were passed without the game's own word for it. Quest Helper may bring these back. */
 	private final BitSet guessed = new BitSet();
 	/** Lines that Quest Helper brought back: what we see ourselves is not enough for these any more. */
 	private final BitSet doubted = new BitSet();
+	/** Pickups that the game itself ticked, because the items were there. Such a line comes back when they are gone again before the player leaves. */
+	private final BitSet fetched = new BitSet();
+	/** The pickup that fell short a tick ago, or -1. It comes back only when that is still so the next tick. */
+	private int fell = -1;
 	private final Deque<Past> history = new ArrayDeque<>();
 
 	private static class Past
@@ -88,13 +95,74 @@ class Tracker
 		return out;
 	}
 
-	/** Quest Helper's names for what comes now; for a journey, for the quest at its end. */
-	List<String> helpers()
+	/**
+	 * As ahead, but for the plan alone: what comes after this part of a quest, and of each later part only the line where it begins.
+	 * The steps inside a part are for Quest Helper to show.
+	 */
+	List<Line> aheadParts(int n)
+	{
+		List<Line> out = new ArrayList<>();
+		for (int i = at < ticks.length ? todo(route.endOfRun(at)) : at; i < ticks.length && out.size() < n; i = todo(route.endOfRun(i)))
+		{
+			out.add(route.lines.get(i));
+		}
+		return out;
+	}
+
+	/**
+	 * The one answer to "what is the goal right now", for the box, the path, the list of transport, Quest Helper and what comes next: the
+	 * current line. Something to buy or pick up stands in the route before the step it is for, and is passed only when the player has it
+	 * or presses Done or Skip. So while it is missing, the goal is the shop or the item's place, and helpers() names no quest.
+	 */
+	Line goal()
+	{
+		return current();
+	}
+
+	/**
+	 * The thing to buy or pick up that comes before everything else, or null: the current line when it is one, and on a journey the first one
+	 * that is still open at the stop it leads to, if we know where that is. Then the way leads to the shop or the item, not past it.
+	 */
+	Line toGetFirst()
 	{
 		Line l = current();
-		if (l != null && l.kind == Line.Kind.TRAVEL && at + 1 < ticks.length && route.lines.get(at + 1).stop == l.stop)
+		if (l == null)
 		{
-			l = route.lines.get(at + 1);
+			return null;
+		}
+		if (l.kind == Line.Kind.PICKUP)
+		{
+			return ticks[at] == Tick.OPEN ? l : null;
+		}
+		int after = todo(at + 1);
+		Line first = l.kind == Line.Kind.TRAVEL && after < ticks.length ? route.lines.get(after) : null;
+		return first != null && first.stop == l.stop && first.kind == Line.Kind.PICKUP && first.spot != null ? first : null;
+	}
+
+	/** The first open line after this one that is not something to get, or null: what the player goes on with once they have it. */
+	Line after(Line get)
+	{
+		for (int i = todo(route.lines.indexOf(get) + 1); i < ticks.length; i = todo(i + 1))
+		{
+			if (route.lines.get(i).kind != Line.Kind.PICKUP)
+			{
+				return route.lines.get(i);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Quest Helper's names for the goal; for a journey, for the quest at its end. None while something to get comes first: Quest Helper
+	 * is asked for the quest once the player has it, so that its arrow and path do not lead past the shop.
+	 */
+	List<String> helpers()
+	{
+		Line l = goal();
+		int after = at < ticks.length ? todo(at + 1) : at;
+		if (l != null && l.kind == Line.Kind.TRAVEL && after < ticks.length && route.lines.get(after).stop == l.stop)
+		{
+			l = route.lines.get(after);
 		}
 		return l == null ? Collections.emptyList() : l.helpers;
 	}
@@ -285,17 +353,52 @@ class Tracker
 		return i;
 	}
 
-	/** Once a game tick: which pickups are needless with what the player has now. They come back when that changes. */
+	/** Whether Quest Helper guides the quests it has. Then what a quest hands out at its own stop is not fetched first: see Route.findHandedOut. */
+	void guided(boolean guided)
+	{
+		this.guided = guided;
+	}
+
+	/**
+	 * The one place to say "the plan now stands at this line", for whoever keeps it in step with the game's own quest progress and with
+	 * Quest Helper. Nothing is ticked by it, and Undo takes it back.
+	 */
+	void standAt(int line)
+	{
+		if (line >= 0 && line <= ticks.length && line != at)
+		{
+			remember();
+			go(line, false);
+		}
+	}
+
+	/** Once a game tick: what is needless with what the player has and has done now. It comes back when that changes. */
 	void look(Facts facts)
 	{
 		spare.clear();
 		for (int i = 0; i < ticks.length; i++)
 		{
-			if (route.lines.get(i).owned(facts))
+			Line l = route.lines.get(i);
+			// A step that the game shows to be behind you, wherever it stands in the route: when a quest is finished, all its lines are
+			// closed at once, and nothing of it comes up as what is next.
+			// In the bank is not enough: then the line stays, and says to take it out.
+			if (l.got(facts) || (guided && l.inQuest) || (l.kind == Line.Kind.STEP && stepProven(l, facts)))
 			{
 				spare.set(i);
 			}
 		}
+	}
+
+	/** Whether Quest Helper gets this line's item in the quest, so that it is not fetched or bought first. */
+	boolean inQuest(int line)
+	{
+		return guided && route.lines.get(line).inQuest;
+	}
+
+	/** Whether the current line is something that Quest Helper gets in the quest: then there is nothing to do at it. */
+	boolean leftToQuestHelper()
+	{
+		return at < ticks.length && guided && route.lines.get(at).inQuest && ticks[at] == Tick.OPEN;
 	}
 
 	/** Everything still to get at the stop of the current line. */
@@ -341,7 +444,26 @@ class Tracker
 		{
 			return false;
 		}
+		int back = held ? -1 : fallen(facts);
+		if (back >= 0 && back == fell)
+		{
+			// Dropped, sold back or banked before leaving: it is to get again.
+			remember();
+			ticks[back] = Tick.OPEN;
+			fetched.clear(back);
+			fell = -1;
+			go(back, false);
+			return true;
+		}
+		fell = back;
 		Line now = route.lines.get(at);
+		if (!held && leftToQuestHelper() && todo(at + 1) < ticks.length)
+		{
+			// It stays unticked, like something that the player has already.
+			remember();
+			go(todo(at + 1), false);
+			return true;
+		}
 		boolean picked = false;
 		if (now.step != null && now.step.take.length > 0)
 		{
@@ -368,8 +490,19 @@ class Tracker
 			held = ticks[at] != Tick.OPEN || proven(now, facts) || did || theirs > at;
 			return false;
 		}
+		// A later step of this part of the quest that the game shows to be done: the steps before it are behind you too, also those
+		// that have no number of their own.
+		int through = at;
+		for (int i = now.kind == Line.Kind.STEP ? route.endOfRun(at) - 1 : at; i > at; i--)
+		{
+			if (ticks[i] == Tick.OPEN && stepProven(route.lines.get(i), facts))
+			{
+				through = i;
+				break;
+			}
+		}
 		int end = at;
-		while (end < ticks.length && (ticks[end] != Tick.OPEN || (end == at && did) || end < theirs || proven(route.lines.get(end), facts)))
+		while (end < ticks.length && (ticks[end] != Tick.OPEN || (end == at && did) || end < theirs || end < through || proven(route.lines.get(end), facts)))
 		{
 			end++;
 		}
@@ -386,11 +519,44 @@ class Tracker
 			{
 				ticks[i] = Tick.DONE;
 				guessed.set(i, !proven(route.lines.get(i), facts));
+				fetched.set(i, route.lines.get(i).kind == Line.Kind.PICKUP);
 			}
 		}
 		go(sure, false);
 		reach = end;
 		return true;
+	}
+
+	/**
+	 * A pickup right before the current line that the game ticked, and of which the player has too few again while they still stand where it
+	 * was got. Not when the step that comes next is at that same place: it may have used the item up. Not after Done or Skip.
+	 * @return its line, or -1
+	 */
+	private int fallen(Facts facts)
+	{
+		Spot here = facts.here();
+		Line now = route.lines.get(at);
+		int found = -1;
+		for (int i = at - 1; here != null && i >= 0 && route.lines.get(i).kind == Line.Kind.PICKUP; i--)
+		{
+			Line l = route.lines.get(i);
+			if (!fetched.get(i))
+			{
+				continue;
+			}
+			if (ticks[i] != Tick.DONE || l.spot == null || l.spot.distance(here) > LEFT)
+			{
+				fetched.clear(i);
+				continue;
+			}
+			boolean usedHere = now.kind == Line.Kind.STEP && (now.spot == null || now.spot.distance(l.spot) <= ARRIVED);
+			// Only what is carried counts here: the line may have been passed without knowing the bank.
+			if (!usedHere && !l.made(facts) && facts.carried(l.ids) < l.toCarry())
+			{
+				found = i;
+			}
+		}
+		return found;
 	}
 
 	/**
@@ -420,7 +586,7 @@ class Tracker
 			case TRAVEL:
 				return near(l, facts.here()) || stepsProven(l.stop, facts);
 			case PICKUP:
-				return l.stock > 0 ? l.owned(facts) : l.ids.length > 0 && facts.carried(l.ids) >= l.quantity;
+				return l.stock > 0 ? l.got(facts) : l.ids.length > 0 && facts.carried(l.ids) >= l.quantity;
 			case TRAIN:
 				return l.level > 0 && facts.level(l.skill) >= l.level;
 			default:
@@ -469,7 +635,7 @@ class Tracker
 			{
 				continue;
 			}
-			if (l.kind == Line.Kind.TRAIN || (ticks[i] == Tick.OPEN && !(l.kind == Line.Kind.PICKUP ? l.owned(facts) : stepProven(l, facts))))
+			if (l.kind == Line.Kind.TRAIN || (ticks[i] == Tick.OPEN && !(l.kind == Line.Kind.PICKUP ? l.got(facts) : stepProven(l, facts))))
 			{
 				return false;
 			}

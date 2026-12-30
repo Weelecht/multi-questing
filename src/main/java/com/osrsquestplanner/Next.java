@@ -1,8 +1,11 @@
 package com.osrsquestplanner;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.stream.IntStream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -30,10 +33,12 @@ class Next
 	final boolean fight;
 	/** Who is there, or null. */
 	final String foes;
-	/** What to have for it, without what the box asks for already. */
+	/** What to have for it, without what the box asks for already and without what the quest itself hands out. */
 	final List<Shown.Need> needs;
+	/** While Quest Helper guides: the needs are for everything at the stop that comes next, the quests there together. */
+	final boolean stop;
 
-	private Next(String way, String action, boolean danger, boolean fight, String foes, List<Shown.Need> needs)
+	private Next(String way, String action, boolean danger, boolean fight, String foes, List<Shown.Need> needs, boolean stop)
 	{
 		this.way = way;
 		this.action = action;
@@ -41,28 +46,18 @@ class Next
 		this.fight = fight;
 		this.foes = foes;
 		this.needs = needs;
+		this.stop = stop;
 	}
 
 	/**
-	 * While Quest Helper leads this is what comes after the whole part, unless the very next step in it is dangerous.
-	 * theirs: the step that Quest Helper shows, or null. asked: what the box asks for already.
+	 * While Quest Helper guides this is what comes after the whole part of the quest, the same from its first step to its last. The monsters
+	 * inside the part are in the box for all of it. asked: what the box asks for already.
 	 */
 	static Next of(Tracker t, Bag bag, boolean helper, Guide.Step theirs, List<Shown.Need> asked)
 	{
 		List<Line> lines = t.route.lines;
-		int end = helper ? t.route.endOfRun(t.position()) : t.position() + 1;
-		int from = t.position();
-		for (int i = from; theirs != null && i < end; i++)
-		{
-			from = lines.get(i).step == theirs ? i : from;
-		}
-		int n = t.todo(from + 1);
-		boolean near = true;
-		if (n < end && !dangerous(lines.get(n)))
-		{
-			n = t.todo(end);
-			near = false;
-		}
+		int n = t.todo(helper ? t.route.endOfRun(t.position()) : t.position() + 1);
+		boolean near = !helper;
 		if (n >= lines.size())
 		{
 			return null;
@@ -81,14 +76,58 @@ class Next
 		}
 		boolean danger = near && dangerous(l);
 		List<Shown.Need> needs = new ArrayList<>();
-		if (l.step != null)
+		boolean stop = helper && !near;
+		Map<String, Guide.Item> items = new LinkedHashMap<>();
+		if (stop)
 		{
-			l.step.items.stream().filter(i -> !i.maybe && asked.stream().noneMatch(a -> a.name.equals(i.name))).forEach(i -> needs.add(new Shown.Need(i.name, i.quantity, false, i.ids, bag)));
+			bring(t, n, items);
 		}
-		String title = l.kind != Line.Kind.STEP || l.title.equals(t.current().title) ? "" : l.title;
-		String action = danger && l.text.startsWith(ONLY_A_FIGHT) ? "" : action(l);
+		else if (l.step != null)
+		{
+			l.step.items.stream().filter(i -> !i.maybe && !i.here).forEach(i -> items.put(i.name, i));
+		}
+		items.values().stream().filter(i -> asked.stream().noneMatch(a -> a.name.equals(i.name))).forEach(i -> needs.add(new Shown.Need(i.name, i.quantity, false, i.ids, bag)));
+		String title = l.kind != Line.Kind.STEP || l.title.equals(t.goal().title) ? "" : l.title;
+		// What is in the bank already is taken out, not bought.
+		boolean banked = l.kind == Line.Kind.PICKUP && l.stock > 0 && l.ids.length > 0 && bag.owned(l.ids) >= l.stock && bag.carried(l.ids) < l.toCarry();
+		String action = danger && l.text.startsWith(ONLY_A_FIGHT) ? "" : banked ? "Take " + (l.toCarry() > 1 ? l.toCarry() + " " : "") + l.item + " out of the bank" : action(l);
 		return new Next(way, title + (title.isEmpty() || action.isEmpty() ? "" : ": ") + action, danger,
-			danger && (l.fight() || l.step.foes.stream().anyMatch(f -> f.must)), danger ? foes(l.step.foes) : null, needs);
+			danger && (l.fight() || l.step.foes.stream().anyMatch(f -> f.must)), danger ? foes(l.step.foes) : null, needs, stop);
+	}
+
+	/**
+	 * What to take along for the stop where the next quest step is, from the line at this index on: the open steps of every quest there
+	 * together. Without what is found or given in a quest, and without what the route itself gets on the way there.
+	 */
+	private static void bring(Tracker t, int from, Map<String, Guide.Item> items)
+	{
+		List<Line> lines = t.route.lines;
+		int first = from;
+		while (first < lines.size() && lines.get(first).step == null)
+		{
+			first = t.todo(first + 1);
+		}
+		if (first >= lines.size())
+		{
+			return;
+		}
+		int end = t.route.endLine(lines.get(first).stop);
+		for (int i = first; i < end; i++)
+		{
+			Guide.Step s = lines.get(i).step;
+			if (s != null && t.tick(i) == Tracker.Tick.OPEN)
+			{
+				s.items.stream().filter(x -> !x.maybe && !x.here).forEach(x -> items.merge(x.name, x, (a, b) -> a.quantity >= b.quantity ? a : b));
+			}
+		}
+		for (int i = from; i < end; i++)
+		{
+			Line got = lines.get(i);
+			if (got.kind == Line.Kind.PICKUP && t.tick(i) == Tracker.Tick.OPEN)
+			{
+				items.values().removeIf(x -> x.name.equalsIgnoreCase(got.item) || IntStream.of(x.ids).anyMatch(id -> IntStream.of(got.ids).anyMatch(o -> o == id)));
+			}
+		}
 	}
 
 	static boolean dangerous(Line l)
@@ -164,6 +203,6 @@ class Next
 
 	boolean same(Next o)
 	{
-		return o != null && danger == o.danger && action.equals(o.action) && Objects.equals(way, o.way) && Objects.equals(foes, o.foes) && Objects.equals(items(), o.items()) && have() == o.have();
+		return o != null && danger == o.danger && stop == o.stop && action.equals(o.action) && Objects.equals(way, o.way) && Objects.equals(foes, o.foes) && Objects.equals(items(), o.items()) && have() == o.have();
 	}
 }

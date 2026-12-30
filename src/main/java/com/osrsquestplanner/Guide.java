@@ -27,8 +27,22 @@ class Guide
 	private Map<String, int[]> items;
 	/** Quest Helper's names for the achievement diaries: "Karamja Easy" to "Karamja Easy Diary". */
 	private Map<String, String> diaries;
+	/** Who opens each shop, by the shop's name on the wiki. */
+	private Map<String, Shop> shops;
+	private transient Map<String, Shop> shopByKey;
 	private List<Quest> quests;
 	private transient Map<String, Quest> byName;
+
+	/** The people, or the stall or chest, that open a shop. */
+	static class Shop
+	{
+		int[] npcs;
+		int[] objects;
+		/** The menu option that opens it, such as "Trade", or null when the wiki has none. */
+		String option;
+		/** By how many thousandths of its first price an item gets dearer there with each one bought, or null when the wiki does not say. */
+		Integer rise;
+	}
 
 	static class Quest
 	{
@@ -116,6 +130,8 @@ class Guide
 		int[] ids;
 		/** Only needed in some cases. */
 		boolean maybe;
+		/** Found, bought, made or given in the quest itself, at this step or before it: nothing to bring. */
+		boolean here;
 	}
 
 	/** @throws IllegalStateException when the file inside the plugin is damaged */
@@ -135,6 +151,19 @@ class Guide
 			throw new IllegalStateException("The quest steps inside the plugin are of another version. Build the plugin again.");
 		}
 		g.items = g.items == null ? Collections.emptyMap() : g.items;
+		g.shopByKey = new HashMap<>();
+		if (g.shops != null)
+		{
+			g.shops.forEach((name, s) ->
+			{
+				if (s != null)
+				{
+					s.npcs = s.npcs == null ? NONE : s.npcs;
+					s.objects = s.objects == null ? NONE : s.objects;
+					g.shopByKey.put(ShopList.key(name), s);
+				}
+			});
+		}
 		g.byName = new HashMap<>();
 		for (Quest q : g.quests)
 		{
@@ -202,6 +231,12 @@ class Guide
 		List<T> out = new ArrayList<>(list);
 		out.removeIf(Objects::isNull);
 		return out;
+	}
+
+	/** Who opens the shop of this name, or null. Capitals, dots and spaces do not matter. */
+	Shop shop(String name)
+	{
+		return name == null || name.isEmpty() ? null : shopByKey.get(ShopList.key(name));
 	}
 
 	Quest quest(String name)
