@@ -70,7 +70,7 @@ Open [`demo/test-route.txt`](demo/test-route.txt), press **Copy raw file**, and 
 
 Install Quest Helper with it: this plugin is made to be used together with it. Shortest Path is optional and works as soon as you install it.
 
-**For now you open each quest in Quest Helper yourself.** The box says which one: "Open Waterfall Quest in Quest Helper." Another plugin cannot tell Quest Helper which quest to show yet; that is proposed in [2756](https://github.com/Zoinkwiz/quest-helper/pull/2756) and [2846](https://github.com/Zoinkwiz/quest-helper/pull/2846). Once it can, the quest opens by itself.
+**For now you open each quest in Quest Helper yourself.** At the start of each part the box says which one: "Open Waterfall Quest in Quest Helper." Another plugin cannot tell Quest Helper which quest to show yet; that is proposed in [2756](https://github.com/Zoinkwiz/quest-helper/pull/2756) and [2846](https://github.com/Zoinkwiz/quest-helper/pull/2846). Once it can, the quest opens by itself.
 
 While Quest Helper guides a quest, Multi questing draws no marks of its own inside it. To see its own steps instead, choose "Our own steps" under "Guide inside a quest" in the settings.
 

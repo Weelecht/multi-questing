@@ -8,7 +8,7 @@
 - The sentence "Quest Helper does not show this quest, so these are our own marks" is gone.
 - When you look at another quest in Quest Helper, the route waits and still shows the part you were on.
 - Each diary task is a step of its own, with its own words and place.
-- 60 items that were wrongly taken as handed out by a quest are now on the list to bring.
+- What a quest hands out on the spot is left to Quest Helper and is no longer on the list to bring.
 
 **Buying and getting items**
 
