@@ -271,9 +271,11 @@ public class PluginTest
 		numbers.put(RUNE_MYSTERIES, 1);
 		ticks(3);
 		assertEquals(Arrays.asList("Rune Mysteries", "Cook's Assistant"), sent("questhelper", "start"));
+		// The player picks another quest there: it stays, nothing is asked, and the route does not wait for it.
 		questHelperSays("Dragon Slayer I");
 		ticks(3);
-		assertTrue(plugin.shown().lead.paused);
+		assertEquals("Dragon Slayer I", plugin.shown().lead.chosen);
+		assertFalse(plugin.shown().lead.paused);
 		assertEquals(2, sent("questhelper", "start").size());
 	}
 
@@ -395,8 +397,14 @@ public class PluginTest
 		sameWords("Quest Helper told us");
 		questHelperSays("Cook's Assistant");
 		ticks(1);
+		assertEquals("Cook's Assistant", plugin.shown().lead.chosen);
+		sameWords("the player looks at another quest");
+		plugin.new Actions().pause();
 		assertTrue(plugin.shown().lead.paused);
-		sameWords("the route waits");
+		sameWords("the route is paused");
+		plugin.new Actions().pause();
+		assertFalse(plugin.shown().lead.paused);
+		sameWords("and goes on");
 	}
 
 	private void sameWords(String when) throws Exception
@@ -2706,6 +2714,10 @@ public class PluginTest
 		picture("quest-helper");
 		questHelperSays("Cook's Assistant");
 		ticks(1);
+		picture("aside");
+		plugin.new Actions().pause();
+		ticks(1);
+		assertTrue(plugin.shown().lead.paused);
 		picture("paused");
 	}
 

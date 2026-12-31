@@ -125,6 +125,8 @@ final class Coins
 		Map<String, Sum> sums = new LinkedHashMap<>();
 		List<String> unpriced = new ArrayList<>();
 		Map<String, Integer> spare = new HashMap<>();
+		// Nothing is bought for what is made already: see Made.
+		Made made = Made.of(r, Needs.have(bag));
 		for (int s = r.lines.get(from).stop; s < r.stops() && r.firstLine(s) <= end; s++)
 		{
 			RouteFile.Stop stop = r.file.stops.get(s);
@@ -144,7 +146,7 @@ final class Coins
 				// Route makes one line for each pickup of a stop, in their order.
 				RouteFile.Pickup p = k < stop.pickups.size() && stop.pickups.get(k).item.equals(l.item) ? stop.pickups.get(k) : null;
 				k++;
-				if (!todo || p == null || !SHOP.equals(p.how))
+				if (!todo || p == null || !SHOP.equals(p.how) || made.needless(l))
 				{
 					continue;
 				}

@@ -75,16 +75,29 @@ class Route
 				{
 					// The route counts the materials for the whole pickup; a recipe for one.
 					(recipe == null ? p.uses : recipe.uses).forEach(u -> uses.add(new Line.Use(u.item, guide.itemIds(u.item), recipe == null ? u.quantity : (int) Math.min((long) u.quantity * p.quantity, Integer.MAX_VALUE), false)));
-					(recipe == null ? p.tools : recipe.tools).forEach(t -> uses.add(new Line.Use(t, guide.itemIds(t), 1, true)));
+					(recipe == null ? p.tools : recipe.tools).forEach(t -> uses.add(new Line.Use(t, guide.toolIds(t), 1, true)));
 				}
 				else
 				{
-					// What it takes to get it: an axe, a net, a rake. A patch is raked with a rake, whether the route says so or not.
-					p.tools.forEach(t -> uses.add(new Line.Use(t, guide.itemIds(t), 1, true)));
+					// What it takes to get it: an axe, a net, a rake, worn when it must be; and what is used up, such as the bait.
+					// A patch is raked with a rake, whether the route says so or not.
+					p.tools.forEach(t -> uses.add(new Line.Use(t, guide.toolIds(t), 1, true, p.worn)));
+					p.uses.forEach(u -> uses.add(new Line.Use(u.item, guide.toolIds(u.item), u.quantity, false)));
 					boolean raked = (station != null && "Rake".equalsIgnoreCase(station.option)) || ("Weeds".equalsIgnoreCase(p.item) && (gather || "drop".equals(p.how)));
 					if (raked && uses.stream().noneMatch(u -> "Rake".equalsIgnoreCase(u.name)))
 					{
-						uses.add(new Line.Use("Rake", guide.itemIds("Rake"), 1, true));
+						uses.add(0, new Line.Use("Rake", guide.itemIds("Rake"), 1, true));
+					}
+					if (raked)
+					{
+						// Any patch with weeds in it will do, and one where something grows will not: the game says which, by its menu.
+						Guide.Shop patch = new Guide.Shop();
+						patch.npcs = new int[0];
+						patch.objects = station == null ? new int[0] : station.objects;
+						patch.spots = station == null ? null : station.spots;
+						patch.option = "Rake";
+						patch.works = "Rake";
+						station = patch;
 					}
 				}
 				// A shop whose name ends with a full stop gets no second one.
@@ -93,7 +106,7 @@ class Route
 				Making making = make ? Making.of(p.item, Math.max(1, p.quantity), uses, from, station, ways.size() > 1) : null;
 				String worked = make ? null : worked(p, from, station, uses, uses.stream().anyMatch(u -> "Rake".equalsIgnoreCase(u.name)) && (gather || "drop".equals(p.how)));
 				String words = (making != null ? making.text : worked != null ? worked : plain) + (p.needs.isEmpty() ? "" : " Needs " + String.join(", ", p.needs) + ".");
-				Line l = new Line(Line.Kind.PICKUP, s, -1, "shop".equals(p.how) ? "Buy first" : make ? "Make first" : "Get first", words, at, key);
+				Line l = new Line(Line.Kind.PICKUP, s, -1, "shop".equals(p.how) ? "Buy first" : make ? "Make first" : "unplanned".equals(p.how) ? "Not planned" : "Get first", words, at, key);
 				l.making = making;
 				l.says = worked != null || (making != null && making.full);
 				if (making == null && p.quantity > 1)
@@ -117,6 +130,7 @@ class Route
 				l.gather = gather;
 				l.from = from;
 				l.guess = ways.size() > 1;
+				l.hint = p.hint;
 				l.uses = uses;
 				l.parts = p.parts.stream().map(x -> new Line.Part(guide.itemIds(x.item), x.stock)).collect(Collectors.toList());
 				lines.add(l);
@@ -230,6 +244,25 @@ class Route
 			if (l.kind == Line.Kind.PICKUP && l.item != null)
 			{
 				l.alike = found.computeIfAbsent(l.item.toLowerCase(java.util.Locale.ENGLISH) + "|" + String.join("|", l.quests), k -> alike(l, guide));
+			}
+		}
+		// A tool that another line gathers or makes with: every item that does its job serves. With a rune pickaxe in the bank, the
+		// bronze one that the route would buy for the essence is not bought. Not where a step of its quests says what it takes.
+		for (Line l : lines)
+		{
+			if (l.kind != Line.Kind.PICKUP || l.alike.length > 0 || l.ids.length == 0)
+			{
+				continue;
+			}
+			for (Line x : lines)
+			{
+				for (Line.Use u : x == l ? Collections.<Line.Use>emptyList() : x.uses)
+				{
+					if (u.tool && u.ids.length > 1 && overlap(u.ids, l.ids))
+					{
+						l.alike = u.ids;
+					}
+				}
 			}
 		}
 	}
@@ -448,6 +481,10 @@ class Route
 			case "drop":
 				text = "Get " + what + (p.from.isEmpty() ? "" : ", dropped by " + p.from);
 				break;
+			case "unplanned":
+				// The planner found no way to it. It says so, and the hint has what is known about getting it.
+				text = "Get " + what + " yourself: the route has no way planned for it";
+				break;
 			default:
 				text = "Get " + what + (p.from.isEmpty() ? "" : " from " + p.from);
 		}
@@ -460,25 +497,46 @@ class Route
 	/**
 	 * For something that comes out of a thing that stands there, such as a crate, a bush or a farming patch: what to do with it, in the
 	 * words of its menu option. "Search the Crate for 6 Goblin mail.", "Rake the patch for Weeds." Null when the plugin does not know the
-	 * thing or its option, or when it is a person.
+	 * thing or its option. With the tool that the route names, a fishing spot and a sheep have words of their own: "Fish 3 Raw salmon with
+	 * the Fly fishing rod and the Feather.", "Shear the Sheep for 2 Wool with the Shears." Without one, as in an older route, they keep the
+	 * route's words.
 	 */
 	private static String worked(RouteFile.Pickup p, String from, Guide.Shop station, List<Line.Use> uses, boolean raked)
 	{
-		if (raked)
-		{
-			// A farming patch, whatever the wiki calls the page it is on.
-			return "Rake the patch for " + (p.quantity > 1 ? p.quantity + " " : "") + p.item + ". You need the " + uses.stream().map(u -> u.name).collect(java.util.stream.Collectors.joining(" and the ")) + ".";
-		}
-		if (station == null || station.objects.length == 0 || station.option == null || !WORKS.contains(station.option) || !("gather".equals(p.how) || "drop".equals(p.how)))
+		if (!("gather".equals(p.how) || "drop".equals(p.how)))
 		{
 			return null;
 		}
 		String what = (p.quantity > 1 ? p.quantity + " " : "") + p.item;
 		String thing = Making.plain(from);
-		String with = uses.isEmpty() ? "" : " You need the " + uses.stream().map(u -> u.name).collect(java.util.stream.Collectors.joining(" and the ")) + ".";
+		java.util.function.Function<java.util.function.Predicate<Line.Use>, String> named = which -> uses.stream().filter(which).map(u -> u.name).collect(java.util.stream.Collectors.joining(" and the "));
+		String need = named.apply(u -> !u.worn);
+		String wear = named.apply(u -> u.worn);
+		String with = (need.isEmpty() ? "" : " You need the " + need + ".") + (wear.isEmpty() ? "" : " Wear the " + wear + ".");
+		if (raked)
+		{
+			// A farming patch, whatever the wiki calls the page it is on.
+			return "Rake the patch for " + what + "." + with;
+		}
+		boolean tool = uses.stream().anyMatch(u -> u.tool);
+		if (tool && from.toLowerCase(java.util.Locale.ENGLISH).contains("fishing spot"))
+		{
+			// The rod or the net first, then the bait.
+			return "Fish " + what + " with the " + named.apply(u -> u.tool) + (uses.stream().anyMatch(u -> !u.tool) ? " and the " + named.apply(u -> !u.tool) : "") + ".";
+		}
+		if (uses.stream().anyMatch(u -> u.tool && "Shears".equalsIgnoreCase(u.name)))
+		{
+			return "Shear the " + thing + " for " + what + " with the Shears.";
+		}
+		if (station == null || station.objects.length == 0 || station.option == null || !WORKS.contains(station.option))
+		{
+			return null;
+		}
 		String verb = station.option.replaceAll("-from$", "");
 		boolean out = station.option.startsWith("Pick") || station.option.startsWith("Take") || station.option.equals("Collect");
-		return (thing.equalsIgnoreCase(p.item) ? verb + " " + what + "." : out ? verb + " " + what + " from the " + thing + "." : verb + " the " + thing + " for " + what + ".") + with;
+		// "Mine 20 Pure essence." at the Rune essence mine, not "Mine the mine".
+		boolean bare = thing.equalsIgnoreCase(p.item) || (verb.equals("Mine") && thing.toLowerCase(java.util.Locale.ENGLISH).endsWith(" mine"));
+		return (bare ? verb + " " + what + "." : out ? verb + " " + what + " from the " + thing + "." : verb + " the " + thing + " for " + what + ".") + with;
 	}
 
 	/** As the box calls a line: the stop, a point, and the number of the line there. */

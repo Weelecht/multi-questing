@@ -327,12 +327,15 @@ final class Needs
 		private final Tracker t;
 		private final Route r;
 		private final Have have;
+		/** What the player has made already: its materials are asked for nowhere. */
+		private final Made done;
 
 		Look(Tracker t, Have have)
 		{
 			this.t = t;
 			this.r = t.route;
 			this.have = have;
+			this.done = Made.of(t.route, have);
 		}
 
 		/**
@@ -357,7 +360,7 @@ final class Needs
 				{
 					boolean made = l.stock > 0 && l.parts.stream().anyMatch(p -> p.ids.length > 0 && have.owned(p.ids) >= p.stock);
 					boolean enough = l.has().length > 0 && l.stock > 0 && have.owned(l.has()) >= l.stock;
-					if (made || (enough && have.carried(l.has()) >= l.toCarry()))
+					if (made || done.needless(l) || (enough && have.carried(l.has()) >= l.toCarry()))
 					{
 						// Nothing to get here. Whether the steps have it with them is asked at each step.
 						continue;
@@ -390,7 +393,7 @@ final class Needs
 				{
 					continue;
 				}
-				for (Guide.Item x : l.step.items)
+				for (Guide.Item x : done.items(l))
 				{
 					if (!x.here && !x.maybe)
 					{
@@ -464,6 +467,12 @@ final class Needs
 				{
 					continue;
 				}
+				// What went into something that is made already is not taken out again.
+				int gone = done.spent(it.quest, it.ids);
+				if (gone > 0 && gone >= it.quantity)
+				{
+					continue;
+				}
 				Row old = null;
 				Row taken = null;
 				for (Row x : rows)
@@ -492,7 +501,7 @@ final class Needs
 					old.plan = true;
 					old.claimed = it.ids;
 					old.name = it.item;
-					old.quantity = Math.max(old.quantity, it.quantity);
+					old.quantity = Math.max(old.quantity, it.quantity - gone);
 					old.worn |= it.worn;
 					look(old);
 					continue;
@@ -503,7 +512,7 @@ final class Needs
 					continue;
 				}
 				// Once its first use is behind the player, some of it may be used up: then one is asked for, as for a tool.
-				Row row = new Row(it.item, it.ids, passed && it.stop < here ? 1 : it.quantity, -1, it.stop, it.why());
+				Row row = new Row(it.item, it.ids, passed && it.stop < here ? 1 : it.quantity - gone, -1, it.stop, it.why());
 				row.plan = true;
 				row.worn = it.worn;
 				row.teleport = it.teleport;

@@ -63,7 +63,7 @@ public class GuidingTest
 		}
 		ask(RUNE);
 		assertNull(c.tick(RUNE));
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 	}
 
 	/**
@@ -83,7 +83,7 @@ public class GuidingTest
 		assertEquals(Conductor.PAUSES[1], untilAsked(COOK, 99));
 		assertEquals("two requests without a word: the player opens it by hand", "Cook's Assistant", c.toOpen());
 		assertNull(c.fallback());
-		assertFalse("nobody chose anything", c.paused());
+		assertFalse("nobody chose anything", c.aside());
 		int asked = 3;
 		for (int i = 0; i < 10 * Conductor.SLOW; i++)
 		{
@@ -139,7 +139,7 @@ public class GuidingTest
 		{
 			c.answered(null, false);
 			assertTrue(c.guides());
-			assertFalse(c.paused());
+			assertFalse(c.aside());
 			assertNull(c.toOpen());
 			assertNull(c.fallback());
 			int waited = untilAsked(COOK, 999);
@@ -193,17 +193,218 @@ public class GuidingTest
 		assertEquals(Conductor.NOT_THERE, c.fallback());
 	}
 
+	/** One tick of the plan standing at this part, with Quest Helper asked what the plan wants there. */
+	private String at(Object part, List<String> wanted)
+	{
+		c.stands(part, false, false);
+		return c.tick(wanted, part);
+	}
+
+	/**
+	 * A quest that the player picks in Quest Helper by their own hand stays: nothing is asked and nothing is closed, for as long as the
+	 * plan stands at the same part. The route does not wait for it, and the Switch button draws the eye at once.
+	 */
 	@Test
-	public void waitsWhenThePlayerPicksAnotherQuest()
+	public void aQuestPickedByHandStaysWhileThePlanStandsAtTheSamePart()
+	{
+		assertEquals("Cook's Assistant", at("part 1", COOK));
+		c.answered("Cook's Assistant", false);
+		c.answered("Dragon Slayer I", false);
+		assertTrue(c.aside());
+		assertEquals("Dragon Slayer I", c.chosen());
+		assertFalse("the route never pauses by itself", c.paused());
+		assertTrue("Quest Helper still leads the quest of the plan", c.guides());
+		assertTrue("at once: we know where it stands", c.flash());
+		for (int i = 0; i < 3 * Conductor.SLOW; i++)
+		{
+			assertNull(at("part 1", COOK));
+			assertNull(c.close());
+		}
+		assertTrue(c.aside());
+		assertTrue(c.flash());
+	}
+
+	/**
+	 * The plan moves on to another part: the player follows the route, and "always" holds. The look aside is over and Quest Helper goes
+	 * to the quest of the new part. Not in the middle of a fight: then when it is over.
+	 */
+	@Test
+	public void goesWithThePlanWhenItMovesOn()
+	{
+		assertEquals("Cook's Assistant", at("part 1", COOK));
+		c.answered("Cook's Assistant", false);
+		c.answered("Dragon Slayer I", false);
+		assertNull(at("part 1", COOK));
+		assertEquals("Rune Mysteries", at("part 2", RUNE));
+		assertFalse(c.aside());
+		c.answered("Rune Mysteries", false);
+		assertTrue(c.shows());
+		assertFalse(c.flash());
+		// The same in a fight.
+		c.answered("Dragon Slayer I", false);
+		assertTrue(c.aside());
+		for (int i = 0; i < 20; i++)
+		{
+			c.stands("part 3", true, false);
+			assertNull("not in the middle of a fight", c.tick(COOK, "part 3"));
+			assertTrue(c.aside());
+		}
+		assertEquals("Cook's Assistant", at("part 3", COOK));
+		assertFalse(c.aside());
+	}
+
+	/** The plan moves on to something that is not for Quest Helper: the quest that was looked at is put away after a moment, like any other. */
+	@Test
+	public void goesWithThePlanToSomethingThatIsNoQuest()
+	{
+		assertEquals("Cook's Assistant", at("part 1", COOK));
+		c.answered("Cook's Assistant", false);
+		c.answered("Dragon Slayer I", false);
+		assertNull(at("part 1", COOK));
+		for (int i = 0; i < Conductor.AWAY; i++)
+		{
+			assertNull(at("a shop", NONE));
+			assertNull("a moment first", c.close());
+		}
+		assertFalse(c.aside());
+		at("a shop", NONE);
+		assertEquals("Dragon Slayer I", c.close());
+	}
+
+	/**
+	 * The quest that the player picked has itself moved on since: they are doing that quest, not only looking at it. Then it stays also
+	 * when the plan moves on, and the Switch button goes on drawing the eye. A press is the way back.
+	 */
+	@Test
+	public void staysWhenThePlayerIsDoingTheQuestTheyPicked()
+	{
+		assertEquals("Cook's Assistant", at("part 1", COOK));
+		c.answered("Cook's Assistant", false);
+		c.answered("Dragon Slayer I", false);
+		c.stands("part 1", false, true);
+		assertNull(c.tick(COOK, "part 1"));
+		for (int i = 0; i < 3 * Conductor.SLOW; i++)
+		{
+			assertNull("the plan moved on, and they are busy with the other quest", at("part 2", RUNE));
+		}
+		assertTrue(c.aside());
+		assertTrue(c.flash());
+		assertEquals("Rune Mysteries", c.toSwitch());
+		assertEquals("Rune Mysteries", c.press());
+		assertFalse(c.aside());
+		// And at something that is no quest it is not put away.
+		c.answered("Rune Mysteries", false);
+		c.answered("Dragon Slayer I", false);
+		c.stands("part 2", false, true);
+		for (int i = 0; i < 3 * Conductor.SLOW; i++)
+		{
+			at("a shop", NONE);
+			assertNull(c.close());
+		}
+		assertTrue(c.aside());
+	}
+
+	/** Done or Next is the player's own press: they go on with the route, whatever they looked at, and Quest Helper goes with them. */
+	@Test
+	public void doneOrNextEndsTheLookAside()
 	{
 		ask(COOK);
 		c.answered("Dragon Slayer I", false);
-		assertTrue(c.paused());
-		assertEquals("Dragon Slayer I", c.chosen());
+		c.stands("part 1", false, true);
 		assertNull(c.tick(COOK));
-		assertNull("also when the route moves on", c.tick(RUNE));
-		c.resume();
+		c.follow();
 		ask(RUNE);
+		assertFalse(c.aside());
+	}
+
+	/** The player closes the quest that they looked at: nothing is open, and the quest of the plan is asked for at once. */
+	@Test
+	public void closingTheQuestThatWasLookedAtBringsThePlansBack()
+	{
+		ask(COOK);
+		c.answered("Dragon Slayer I", false);
+		assertNull(c.tick(COOK));
+		c.answered(null, false);
+		assertFalse(c.aside());
+		assertEquals("Cook's Assistant", c.tick(COOK));
+		c.answered("Cook's Assistant", false);
+		assertTrue(c.shows());
+	}
+
+	/** Signing out ends the look aside: what Quest Helper opens again after signing in is its own doing. */
+	@Test
+	public void signingOutEndsTheLookAside()
+	{
+		ask(COOK);
+		c.answered("Dragon Slayer I", false);
+		assertTrue(c.aside());
+		c.restart();
+		assertFalse(c.aside());
+		c.answered("Dragon Slayer I", false);
+		for (int i = 0; i < Conductor.SETTLE; i++)
+		{
+			assertNull(c.tick(COOK));
+		}
+		assertFalse(c.aside());
+		assertEquals("Cook's Assistant", c.tick(COOK));
+	}
+
+	/**
+	 * "Pause the route": the one way to do something else for a while. Quest Helper is left alone, whatever the player opens there:
+	 * nothing is asked and nothing is closed, the Switch button is grey and still. "Go on with the route": the quest of the plan is
+	 * asked for at once. The route never pauses by itself.
+	 */
+	@Test
+	public void pauseAndGoOn()
+	{
+		ask(COOK);
+		assertFalse(c.paused());
+		c.pause();
+		assertTrue(c.paused());
+		assertFalse("nothing leads while the route is paused", c.guides());
+		assertNull(c.toSwitch());
+		assertNull(c.press());
+		c.answered("Dragon Slayer I", false);
+		assertFalse("Quest Helper is the player's alone now", c.aside());
+		for (int i = 0; i < 3 * Conductor.SLOW; i++)
+		{
+			assertNull(c.tick(i % 2 == 0 ? COOK : NONE));
+			assertNull(c.close());
+			assertNull(c.toClose());
+			assertFalse(c.flash());
+		}
+		c.follow();
+		assertTrue("Done and Next do not end the pause", c.paused());
+		c.restart();
+		for (int i = 0; i < Conductor.SETTLE; i++)
+		{
+			c.tick(COOK);
+		}
+		assertTrue("nor does signing out", c.paused());
+		c.answered("Dragon Slayer I", false);
+		c.resume();
+		assertFalse(c.paused());
+		assertEquals("Cook's Assistant", c.tick(COOK));
+		c.answered("Cook's Assistant", false);
+		assertTrue(c.shows());
+		assertTrue(c.guides());
+		// Paused at something that is no quest, with a quest left open: it is put away only after going on.
+		c.pause();
+		for (int i = 0; i < 3 * Conductor.SLOW; i++)
+		{
+			c.tick(NONE);
+			assertNull(c.close());
+		}
+		c.resume();
+		assertEquals(Conductor.AWAY + 1, untilClosed(NONE, 99));
+		// Without Quest Helper the button works the same.
+		c.setup(Conductor.Guiding.HELPER, false);
+		c.pause();
+		assertTrue(c.paused());
+		assertNull(c.fallback());
+		c.resume();
+		assertFalse(c.paused());
+		assertEquals(Conductor.NOT_THERE, c.fallback());
 	}
 
 	@Test
@@ -211,9 +412,9 @@ public class GuidingTest
 	{
 		ask(COOK);
 		c.answered("Rune Mysteries", false);
-		assertTrue(c.paused());
+		assertTrue(c.aside());
 		assertNull(c.tick(RUNE));
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertTrue(c.guides());
 	}
 
@@ -228,7 +429,7 @@ public class GuidingTest
 		}
 		c.tick(NONE);
 		c.answered(null, false);
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertNull(c.tick(NONE));
 		ask(COOK);
 	}
@@ -246,7 +447,7 @@ public class GuidingTest
 			c.tick(COOK);
 		}
 		c.answered(null, true);
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertTrue(c.guides());
 		assertNull(c.toOpen());
 		assertEquals("not asked for again", -1, untilAsked(COOK, 3 * Conductor.SLOW));
@@ -263,14 +464,14 @@ public class GuidingTest
 		assertEquals("Rune Mysteries", c.tick(RUNE));
 		c.answered(null, false);
 		c.answered("Cook's Assistant", false);
-		assertFalse("the route does not wait", c.paused());
+		assertFalse("the route does not wait", c.aside());
 		assertTrue(c.guides());
 		assertEquals("asked again at once", "Rune Mysteries", c.tick(RUNE));
 		c.answered("Rune Mysteries", false);
 		assertTrue(c.shows());
 		// Now it has shown ours: going back to the old quest is the player's doing.
 		c.answered("Cook's Assistant", false);
-		assertTrue(c.paused());
+		assertTrue(c.aside());
 		assertEquals("Cook's Assistant", c.chosen());
 	}
 
@@ -287,7 +488,7 @@ public class GuidingTest
 			c.answered("Cook's Assistant", false);
 			asked += c.tick(RUNE) == null ? 0 : 1;
 		}
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertTrue("asked " + asked + " times in 40 ticks", asked >= 2 && asked <= 4);
 	}
 
@@ -302,7 +503,7 @@ public class GuidingTest
 		{
 			assertNull(c.tick(COOK));
 		}
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		ask(COOK);
 	}
 
@@ -347,13 +548,13 @@ public class GuidingTest
 		assertNull(c.tick(NONE));
 		assertEquals("Cook's Assistant", c.close());
 		c.answered(null, false);
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertEquals("it is closed: nothing more to ask", -1, untilClosed(NONE, 3 * Conductor.SLOW));
 		assertFalse(c.flash());
 		assertEquals("back at the quest: asked for at once", "Cook's Assistant", c.tick(COOK));
 		c.answered("Cook's Assistant", false);
 		assertTrue(c.shows());
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 	}
 
 	/** Back at the quest within a moment, as after a purchase right beside it: the quest never closed, and nothing is asked. */
@@ -382,7 +583,7 @@ public class GuidingTest
 		assertEquals(Conductor.AWAY + 1, untilClosed(NONE, 99));
 		assertNull("it shows the quest still, as far as we know", c.tick(COOK));
 		c.answered(null, false);
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertEquals("Cook's Assistant", c.tick(COOK));
 		c.answered("Cook's Assistant", false);
 		assertTrue(c.shows());
@@ -407,7 +608,7 @@ public class GuidingTest
 			}
 		}
 		assertEquals(Conductor.STOPS, asked);
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertNull(c.tick(COOK));
 		assertEquals("after the plan was at the quest again", Conductor.AWAY + 1, untilClosed(NONE, 99));
 	}
@@ -419,9 +620,9 @@ public class GuidingTest
 		ask(COOK);
 		c.tick(NONE);
 		c.answered("Dragon Slayer I", false);
-		assertTrue(c.paused());
+		assertTrue(c.aside());
 		assertEquals(-1, untilClosed(NONE, 3 * Conductor.SLOW));
-		assertTrue(c.paused());
+		assertTrue(c.aside());
 	}
 
 	/** A quest left over from before, such as the one that Quest Helper opens again after signing in: put away too while the plan is at something else. */
@@ -435,7 +636,7 @@ public class GuidingTest
 			assertNull(c.tick(NONE));
 			assertNull(c.close());
 		}
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertEquals(Conductor.AWAY + 1, untilClosed(NONE, 99));
 		assertEquals("Rune Mysteries", c.close());
 	}
@@ -454,7 +655,7 @@ public class GuidingTest
 		c.tick(NONE);
 		c.began();
 		c.answered("Sheep Shearer", false);
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertEquals(Conductor.AWAY + 1, untilClosed(NONE, 99));
 		assertEquals("Sheep Shearer", c.close());
 		c.answered(null, false);
@@ -462,7 +663,7 @@ public class GuidingTest
 		assertEquals("Cook's Assistant", c.tick(COOK));
 		c.began();
 		c.answered("Sheep Shearer", false);
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertEquals("the plan's quest again, at once", "Cook's Assistant", c.tick(COOK));
 		c.answered("Cook's Assistant", false);
 		assertTrue(c.shows());
@@ -472,7 +673,7 @@ public class GuidingTest
 			c.tick(COOK);
 		}
 		c.answered("Sheep Shearer", false);
-		assertTrue(c.paused());
+		assertTrue(c.aside());
 	}
 
 	/**
@@ -604,31 +805,32 @@ public class GuidingTest
 		assertTrue(c.flash());
 	}
 
-	/** The player chose another quest in Quest Helper: the route waits, and a press is the way back. That quest coming up once more is no new choice. */
+	/** The player chose another quest in Quest Helper: it stays, and a press is the way back. That quest coming up once more is no new choice. */
 	@Test
 	public void aPressReturnsFromThePlayersOwnQuest()
 	{
 		ask(COOK);
 		c.answered("Dragon Slayer I", false);
-		assertTrue(c.paused());
+		assertTrue(c.aside());
 		assertEquals("still there to press", "Cook's Assistant", c.toSwitch());
+		assertTrue("and the button says so at once", c.flash());
 		for (int i = 0; i <= Conductor.LOST; i++)
 		{
 			assertNull(c.tick(COOK));
 		}
 		assertTrue(c.flash());
 		assertEquals("Cook's Assistant", c.press());
-		assertFalse(c.paused());
+		assertFalse(c.aside());
 		assertFalse(c.flash());
 		assertTrue(c.guides());
 		c.answered("Dragon Slayer I", false);
-		assertFalse("our request was lost: not the player's choice again", c.paused());
+		assertFalse("our request was lost: not the player's choice again", c.aside());
 		assertEquals("asked again at once", "Cook's Assistant", c.tick(COOK));
 		c.answered("Cook's Assistant", false);
 		assertTrue(c.shows());
 		assertFalse(c.flash());
 		c.answered("Dragon Slayer I", false);
-		assertTrue("after it showed ours, going back is the player's doing", c.paused());
+		assertTrue("after it showed ours, going back is the player's doing", c.aside());
 	}
 
 	/**

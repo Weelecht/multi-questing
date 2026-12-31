@@ -13,6 +13,12 @@ class Shown
 {
 	static class Need
 	{
+		/** Where a piece of a set is that is not worn; the furthest away comes first. */
+		private enum Where
+		{
+			MISSING, BANK, PUT_ON, WITH, QUEST
+		}
+
 		final String name;
 		final int quantity;
 		final boolean maybe;
@@ -23,6 +29,21 @@ class Shown
 		final int owned;
 		/** What it is for, in a few words, for the list of a bank visit: "for Ratcatchers, stop 9". Else null. */
 		String note;
+		/** The step wants it worn, not only carried. */
+		final boolean toWear;
+		/** A tool that must be worn is with the player, but not on them. */
+		boolean wear;
+		/** Something to wear: it says "wearing" once it is on. A tool in the hand, or a thing that no step wants worn, says "have" as before. */
+		boolean forWear;
+		/** How many of it are worn or held now; for a set, how many of its pieces. */
+		final int worn;
+		/** For things worn together, which are one line: each of them. Else empty. */
+		final List<Need> pieces;
+		/** What a piece is called inside the line of its set: "platelegs". */
+		private String piece;
+		/** Another outfit of the same list is worn in full: this one waits its turn, and nothing says to put it on. */
+		private boolean waits;
+		private final boolean known;
 
 		Need(String name, int quantity, boolean maybe, int[] ids, Bag bag)
 		{
@@ -38,17 +59,177 @@ class Shown
 
 		Need(String name, int quantity, boolean maybe, boolean here, int[] ids, Bag bag)
 		{
+			this(name, quantity, maybe, here, false, ids, bag);
+		}
+
+		/** One thing that a step asks for. */
+		Need(Guide.Item i, Bag bag)
+		{
+			this(i.name, i.quantity, i.maybe, i.here, i.wear, i.ids, bag);
+			forWear = i.wear || i.set != null;
+		}
+
+		private Need(String name, int quantity, boolean maybe, boolean here, boolean toWear, int[] ids, Bag bag)
+		{
 			this.name = name;
 			this.quantity = quantity;
 			this.maybe = maybe;
 			this.here = here;
+			this.toWear = toWear;
+			forWear = toWear;
 			have = bag.have(ids, quantity);
 			owned = bag.owned(ids);
+			worn = bag.worn(ids);
+			known = ids.length > 0;
+			pieces = Collections.emptyList();
 		}
 
-		/** How to show it: something the quest hands you is not missing before you get it. */
+		/** Things that are worn together, as one line: "Ardougne knight disguise". */
+		private Need(String name, List<Need> pieces)
+		{
+			this.name = name;
+			this.pieces = Collections.unmodifiableList(pieces);
+			quantity = 1;
+			maybe = false;
+			known = true;
+			boolean quest = true;
+			boolean put = false;
+			int all = 0;
+			int on = 0;
+			Bag.Have worst = Bag.Have.CARRIED;
+			for (Need p : pieces)
+			{
+				quest &= p.here;
+				put |= p.toWear;
+				all = Bag.plus(all, p.owned);
+				on += p.isWorn() ? 1 : 0;
+				// What the quest still hands out is not missing.
+				Bag.Have h = p.inQuest() ? Bag.Have.CARRIED : p.have;
+				worst = h != Bag.Have.UNKNOWN && h.compareTo(worst) > 0 ? h : worst;
+			}
+			here = quest;
+			toWear = put;
+			forWear = true;
+			owned = all;
+			worn = on;
+			have = worst;
+			// "Ardougne knight helm" in the "Ardougne knight disguise" is the helm; "Steel platelegs" there the platelegs.
+			// "Robe of Elidinis (top)" in the "Robe of Elidinis" is the top.
+			String whole = name + " ";
+			String head = name.contains(" ") ? name.substring(0, name.lastIndexOf(' ')) + " " : null;
+			for (Need p : pieces)
+			{
+				String last = p.name.substring(p.name.lastIndexOf(' ') + 1);
+				boolean alone = pieces.stream().filter(o -> o.name.endsWith(last)).count() == 1;
+				String s = p.name.startsWith(whole) && p.name.length() > whole.length() ? p.name.substring(whole.length())
+					: head != null && p.name.startsWith(head) && p.name.length() > head.length() ? p.name.substring(head.length()) : alone ? last.toLowerCase() : p.name;
+				p.piece = s.length() > 2 && s.startsWith("(") && s.endsWith(")") ? s.substring(1, s.length() - 1) : s;
+			}
+		}
+
+		/**
+		 * The things of one list as lines: each by itself, and those that are worn together (Guide.Item.set) as one line. bring: the list
+		 * names only what to have with you, as while Quest Helper guides: then what the quest still hands out is left off, and a set of
+		 * which every piece is still to come as well.
+		 */
+		static List<Need> list(Collection<Guide.Item> items, Bag bag, boolean bring)
+		{
+			Map<String, List<Need>> sets = new LinkedHashMap<>();
+			for (Guide.Item i : items)
+			{
+				if (i.set != null && i.ids.length > 0 && !i.maybe)
+				{
+					sets.computeIfAbsent(i.set, k -> new ArrayList<>()).add(new Need(i, bag));
+				}
+			}
+			// One piece is no set, and an outfit that the quest has yet to hand out in full is nothing to bring.
+			sets.values().removeIf(p -> p.size() < 2 || p.stream().allMatch(Need::inQuest));
+			List<Need> out = new ArrayList<>();
+			List<Need> lines = new ArrayList<>();
+			for (Guide.Item i : items)
+			{
+				boolean piece = i.set != null && i.ids.length > 0 && !i.maybe;
+				List<Need> pieces = piece ? sets.remove(i.set) : null;
+				if (pieces != null)
+				{
+					Need set = new Need(i.set, pieces);
+					lines.add(set);
+					out.add(set);
+				}
+				else if (!(piece && lines.stream().anyMatch(s -> s.name.equals(i.set))) && !(bring && i.here))
+				{
+					out.add(new Need(i, bag));
+				}
+			}
+			// Two outfits in one list are worn one after the other: while one is on, the other only has to be with you.
+			boolean dressed = lines.stream().anyMatch(Need::isWorn);
+			for (Need s : lines)
+			{
+				s.waits = dressed && !s.isWorn();
+				s.pieces.forEach(p -> p.waits = s.waits);
+			}
+			return out;
+		}
+
+		/** Whether this line is about that thing: by its own name, or as a piece of its set. */
+		boolean names(Guide.Item i)
+		{
+			return name.equals(i.name) || pieces.stream().anyMatch(p -> p.name.equals(i.name));
+		}
+
+		/** All of it is worn or held. */
+		boolean isWorn()
+		{
+			return pieces.isEmpty() ? known && worn >= Math.max(1, quantity) : worn == pieces.size();
+		}
+
+		/** The quest hands it out or has it made, and the player has none yet. */
+		private boolean inQuest()
+		{
+			return here && owned == 0;
+		}
+
+		/** With the player, but not on, where the step wants it worn. */
+		private boolean toPutOn()
+		{
+			return pieces.isEmpty() && (wear || (toWear && !waits && have == Bag.Have.CARRIED && !isWorn()));
+		}
+
+		private Where where()
+		{
+			return inQuest() ? Where.QUEST : have == Bag.Have.CARRIED ? (toPutOn() ? Where.PUT_ON : Where.WITH) : have == Bag.Have.NOTED || have == Bag.Have.BANK ? Where.BANK : Where.MISSING;
+		}
+
+		/** For a set: the pieces that are not on, by where they are. */
+		private Map<Where, List<String>> off()
+		{
+			Map<Where, List<String>> out = new java.util.EnumMap<>(Where.class);
+			for (Need p : pieces)
+			{
+				if (!p.isWorn())
+				{
+					out.computeIfAbsent(p.where(), k -> new ArrayList<>()).add(p.piece);
+				}
+			}
+			return out;
+		}
+
+		/**
+		 * How to show it: something the quest hands you is not missing before you get it. Something to put on shows like something that
+		 * is not quite there yet (as notes are): with you, but one thing is still to do.
+		 */
 		Bag.Have look()
 		{
+			if (!pieces.isEmpty())
+			{
+				Map<Where, List<String>> off = off();
+				return off.isEmpty() ? Bag.Have.CARRIED : off.containsKey(Where.MISSING) ? Bag.Have.MISSING : off.containsKey(Where.BANK) ? Bag.Have.BANK
+					: off.containsKey(Where.PUT_ON) ? Bag.Have.NOTED : off.containsKey(Where.WITH) || worn > 0 ? Bag.Have.CARRIED : Bag.Have.UNKNOWN;
+			}
+			if (toPutOn())
+			{
+				return Bag.Have.NOTED;
+			}
 			return here && have == Bag.Have.MISSING && owned == 0 ? Bag.Have.UNKNOWN : have;
 		}
 
@@ -57,9 +238,50 @@ class Shown
 			return (quantity > 1 ? quantity + " " : "") + name + (maybe ? " (not always)" : "");
 		}
 
-		/** bankSeen: whether we know the bank; until then "missing" is only half the story. */
+		/** bankSeen: whether we know the bank; until then "missing" is only half the story. For a set: "wearing 2 of 3, put on the platelegs". */
 		String state(boolean bankSeen)
 		{
+			String more = more(bankSeen);
+			return more == null ? brief(bankSeen) : brief(bankSeen) + ", " + more;
+		}
+
+		/** The state in a word or two; for a set that is partly on "wearing 2 of 3", and more(bankSeen) has the rest. */
+		String brief(boolean bankSeen)
+		{
+			if (!pieces.isEmpty())
+			{
+				if (isWorn())
+				{
+					return WEARING;
+				}
+				Map<Where, List<String>> off = off();
+				if (worn > 0 || off.size() > 1)
+				{
+					return "wearing " + worn + " of " + pieces.size();
+				}
+				// Nothing on and all in one place: as for a single thing.
+				switch (off.keySet().iterator().next())
+				{
+					case BANK:
+						return "in bank";
+					case PUT_ON:
+						return PUT_ON;
+					case WITH:
+						return "with you";
+					case QUEST:
+						return IN_QUEST;
+					default:
+						return bankSeen ? "missing" : "not with you";
+				}
+			}
+			if (forWear && isWorn())
+			{
+				return WEARING;
+			}
+			if (toPutOn())
+			{
+				return PUT_ON;
+			}
 			switch (have)
 			{
 				case CARRIED:
@@ -73,6 +295,44 @@ class Shown
 				default:
 					return here ? IN_QUEST : "check";
 			}
+		}
+
+		/** For a set that is partly on, or whose pieces are in different places: what is still lacking, the furthest away first. Else null. */
+		String more(boolean bankSeen)
+		{
+			if (pieces.isEmpty() || isWorn())
+			{
+				return null;
+			}
+			Map<Where, List<String>> off = off();
+			if (worn == 0 && off.size() < 2)
+			{
+				return null;
+			}
+			List<String> said = new ArrayList<>();
+			for (Map.Entry<Where, List<String>> e : off.entrySet())
+			{
+				List<String> n = e.getValue();
+				String names = n.size() > 3 ? n.size() + " pieces" : n.size() == 1 ? n.get(0) : String.join(", ", n.subList(0, n.size() - 1)) + " and " + n.get(n.size() - 1);
+				switch (e.getKey())
+				{
+					case MISSING:
+						said.add(names + (bankSeen ? " missing" : " not with you"));
+						break;
+					case BANK:
+						said.add(names + " in bank");
+						break;
+					case PUT_ON:
+						said.add("put on " + (n.size() > 3 ? "" : "the ") + names);
+						break;
+					case WITH:
+						said.add(names + " with you");
+						break;
+					default:
+						said.add((n.size() > 2 ? "the rest" : names) + " " + IN_QUEST);
+				}
+			}
+			return String.join("; ", said);
 		}
 	}
 
@@ -89,8 +349,9 @@ class Shown
 		final boolean told;
 		/** Quest Helper cannot be told what to show, and this part of the plan has just begun: the name of the quest to open there by hand. Else null. */
 		final String open;
-		/** The player chose something else in Quest Helper: the route waits. */
+		/** The player pressed "Pause the route": Quest Helper is left alone, and nothing of ours shows. */
 		final boolean paused;
+		/** The quest that the player looks at in Quest Helper, picked there by their own hand, while the plan is somewhere else. Else null. */
 		final String chosen;
 		/** The quest's number says that this part is probably over. */
 		final boolean probablyOver;
@@ -188,6 +449,14 @@ class Shown
 	final Next next;
 	/** Whether something to buy or pick up comes first, and where. Set by the plugin, which knows the shop and bank windows. */
 	Goal goal = Goal.STEP;
+
+	/** One line of the route on how the thing of this line is got, for the small text, or null. Not while it waits in the bank. */
+	String hint()
+	{
+		Line l = goal.get != null ? goal.get : line;
+		return l == null || l.hint == null || goal.kind == Goal.Kind.BANK ? null : l.hint;
+	}
+
 	/** For something a monster drops: who to kill, how many are there, and whether one lies on the floor. Null for everything else. Set by the plugin. */
 	Hunt hunt;
 	/** The coins to have for the lines up to the next bank, as a sentence, or null. Set by the plugin. */
@@ -267,7 +536,7 @@ class Shown
 		// A task of a diary that Quest Helper shows and leads to. It may be another task of this stop than the one the plan stands at:
 		// then the box names the one that Quest Helper shows, so that the two never point at different things.
 		Line led = lead.helper ? t.led() : null;
-		// Also while the route waits for a player who does another quest: no step of ours comes up inside a quest that Quest Helper has.
+		// Also while the route is paused: no step of ours comes up inside a quest that Quest Helper has.
 		// Not for a line with our own text only, such as a task of a diary: see PlannerRoutePlugin.lead.
 		boolean part = (lead.helper || (lead.paused && !l.helpers.isEmpty())) && !looking && (l.kind != Line.Kind.STEP || l.step != null);
 		int start = part ? t.route.startOfRun(t.position()) : t.position();
@@ -283,7 +552,13 @@ class Shown
 			boolean there = l.has().length > 0 && l.toGet(bag.owned(l.has()), bag.carried(l.has())) == 0;
 			if (!l.guess && !there)
 			{
-				l.uses.forEach(u -> needs.add(new Need(u.tool ? u.name + " (tool)" : u.name, u.quantity, false, u.ids, bag)));
+				for (Line.Use u : l.uses)
+				{
+					Need n = new Need(u.tool ? u.name + (u.worn ? " (wear)" : " (tool)") : u.name, u.quantity, false, u.ids, bag);
+					n.wear = u.worn && n.have == Bag.Have.CARRIED && bag.worn(u.ids) < 1;
+					n.forWear = u.worn;
+					needs.add(n);
+				}
 			}
 		}
 		// A bank visit: its list is what the game shows to be needed up to the next one, not the plan alone.
@@ -298,10 +573,13 @@ class Shown
 		Map<String, Guide.Item> items = new LinkedHashMap<>();
 		Map<String, Guide.Foe> foes = new LinkedHashMap<>();
 		boolean fight = false;
+		// What is made already asks for its materials no more, and what is worn says so: see Made.
+		Made made = Made.of(t.route, Needs.have(bag));
 		// Every step of the part, ticked or not: what is shown must not change with our own count of the steps.
 		for (int i = start; i < end; i++)
 		{
-			Guide.Step step = t.route.lines.get(i).step;
+			Line line = t.route.lines.get(i);
+			Guide.Step step = line.step;
 			if (step == null)
 			{
 				continue;
@@ -310,14 +588,30 @@ class Shown
 			step.foes.forEach(x -> foes.merge(x.name + x.level, x, (a, b) -> a.must ? a : b));
 			if (part)
 			{
-				step.items.stream().filter(x -> !x.here).forEach(x -> items.merge(x.name, x, (a, b) -> a.quantity >= b.quantity ? a : b));
+				// A step that made something, as the game showed, and is ticked is behind the player, also when what it made is used up since.
+				// A piece of a set stays, also one that the quest still hands out: the line of the set counts all its pieces.
+				for (Guide.Item x : made.items(line, t.tick(i) != Tracker.Tick.OPEN && made.was(line)))
+				{
+					Guide.Item old = items.get(x.name);
+					if (x.here && x.set == null)
+					{
+						continue;
+					}
+					Guide.Item now = old == null ? x : Made.merge(old, x);
+					if (old != null && old.set == null && now.set != null)
+					{
+						// Named before as a thing by itself: it takes its place among the pieces of its set.
+						items.remove(x.name);
+					}
+					items.put(x.name, now);
+				}
 			}
 			else
 			{
-				step.items.forEach(x -> items.put(x.name, x));
+				made.items(line).forEach(x -> items.put(x.name, x));
 			}
 		}
-		items.values().forEach(i -> needs.add(new Need(i.name, i.quantity, i.maybe, i.here, i.ids, bag)));
+		needs.addAll(Need.list(items.values(), bag, part));
 		List<Guide.Foe> met = sorted(foes.values());
 		String check = null;
 		if (head.visit >= 0)
@@ -379,8 +673,12 @@ class Shown
 	static final String OPEN = "Quest Helper: open ";
 	/** After Switch was pressed with a Quest Helper that cannot be told: the quest's name is on the clipboard. */
 	static final String COPIED = "Name copied. Paste it in Quest Helper's search.";
-	/** While the route waits because the player chose another quest in Quest Helper. */
+	/** While the player looks at another quest in Quest Helper than the one of the plan: its name comes between these two. */
+	static final String LOOKS = "Quest Helper shows ";
 	static final String RETURN = "Press Switch to return to the route.";
+	/** While the route is paused, see Conductor.pause. */
+	static final String PAUSED = "The route is paused.";
+	static final String GO_ON = "Side panel: Go on with the route.";
 	/** Before the name of the quest to close in a Quest Helper that cannot be told, and the line under it. */
 	static final String CLOSE = "Quest Helper: close ";
 	static final String CLOSE_HOW = "Not needed now. The X on its page closes it.";
@@ -402,7 +700,8 @@ class Shown
 
 	/**
 	 * Where the box shows one line of ours and Quest Helper leads all the same: on the journey to a quest, and at a task of a diary that
-	 * it shows. The line that names what to have open in Quest Helper, or null.
+	 * it shows. The line that names what to have open in Quest Helper, or null. Null as well while it shows a quest that the player
+	 * picked there: then the box says that instead.
 	 */
 	String helperLine()
 	{
@@ -410,7 +709,7 @@ class Shown
 		{
 			return null;
 		}
-		return lead.open != null ? OPEN + lead.open : lead.helper && lead.quest != null ? HELPER + lead.quest : null;
+		return lead.open != null ? OPEN + lead.open : lead.helper && lead.quest != null && lead.chosen == null ? HELPER + lead.quest : null;
 	}
 
 	static List<Guide.Foe> sorted(Collection<Guide.Foe> foes)
@@ -450,6 +749,9 @@ class Shown
 	/** The heading while Quest Helper guides: only what does not come from the quest itself. */
 	static final String BRING = "Bring:";
 	static final String IN_QUEST = "in the quest";
+	/** For something that is worn or held, and for what the step wants worn while it is only carried. */
+	static final String WEARING = "wearing";
+	static final String PUT_ON = "put it on";
 
 	String itemsHeading()
 	{
@@ -503,7 +805,7 @@ class Shown
 		}
 		for (int i = 0; i < needs.size(); i++)
 		{
-			if (needs.get(i).have != o.needs.get(i).have || needs.get(i).owned != o.needs.get(i).owned || !needs.get(i).name.equals(o.needs.get(i).name))
+			if (needs.get(i).have != o.needs.get(i).have || needs.get(i).owned != o.needs.get(i).owned || needs.get(i).wear != o.needs.get(i).wear || !needs.get(i).name.equals(o.needs.get(i).name) || !needs.get(i).state(true).equals(o.needs.get(i).state(true)))
 			{
 				return false;
 			}

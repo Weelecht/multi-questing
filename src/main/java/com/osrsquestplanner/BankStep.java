@@ -32,6 +32,10 @@ final class BankStep
 			{
 				i.ids = guide.itemIds(i.item);
 			}
+			for (BankVisit.Item i : b.keep)
+			{
+				i.ids = guide.itemIds(i.item);
+			}
 			Line l = new Line(Line.Kind.BANK, s, -1, TITLE, text(b), b.spot(), "bank|" + stop.place + "|" + b.name + "|" + b.when);
 			l.bank = b;
 			lines.add(index(lines, from, b), l);

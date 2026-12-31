@@ -59,6 +59,11 @@ class Guide
 		Integer rise;
 		/** For a place to make or gather things: where they stand, each [x, y, floor]. Not always all of them. */
 		int[][] spots;
+		/**
+		 * Set by the route for a farming patch: also everything that offers this menu option right now, whatever its number. A patch has
+		 * a number for each state, and only one with weeds in it can be raked.
+		 */
+		transient String works;
 
 		/**
 		 * Where to go for it from a stop of the route, when the route names no place: the nearest one beside the stop. Null when there is
@@ -156,6 +161,8 @@ class Guide
 		/** Items to pick up from the ground in this step. */
 		int[] take;
 		List<Item> items;
+		/** What this step makes, and from what: see Made. Only what is certain, from runelite/data/step-products.json. */
+		List<Product> makes;
 		/** Who you meet or fight in this step. */
 		List<Foe> foes;
 		/** The quest is finished after this step. */
@@ -255,6 +262,23 @@ class Guide
 		boolean maybe;
 		/** Found, bought, made or given in the quest itself, at this step or before it: nothing to bring. */
 		boolean here;
+		/** The step itself wants it worn: Quest Helper marks it so there, or our own words say so. */
+		boolean wear;
+		/** Worn together with other things of this part of the quest, under this name: "Ardougne knight disguise". Else null. */
+		String set;
+		/** For a material of something made (Product.from): the last step whose list still means this same use. 0: the step that makes it. */
+		int until;
+	}
+
+	/** Something that a step of a quest makes. With the product in hand the step is behind you and its materials are used up: see Made. */
+	static class Product
+	{
+		String name;
+		int[] ids;
+		/** How many it makes; 1 when the file does not say. */
+		int quantity;
+		/** The materials that are used up. A tool is not among them. */
+		List<Item> from;
 	}
 
 	/** @throws IllegalStateException when the file inside the plugin is damaged */
@@ -368,6 +392,20 @@ class Guide
 				{
 					i.ids = i.ids == null ? NONE : i.ids;
 				}
+				s.makes = all(s.makes);
+				for (Product m : s.makes)
+				{
+					m.name = m.name == null ? "" : m.name;
+					m.ids = m.ids == null ? NONE : m.ids;
+					m.quantity = Math.max(1, m.quantity);
+					m.from = all(m.from);
+					for (Item f : m.from)
+					{
+						f.name = f.name == null ? "" : f.name;
+						f.ids = f.ids == null ? NONE : f.ids;
+						f.quantity = Math.max(1, f.quantity);
+					}
+				}
 				q.byNumber.put(s.n, s);
 			}
 			g.byName.put(q.name, q);
@@ -397,6 +435,20 @@ class Guide
 	/** Things that stand somewhere and give an item when searched, picked from or raked, by the name of their page on the wiki. */
 	private transient Map<String, Shop> thingByKey = new HashMap<>();
 
+	/** For a tool or bait of something gathered: the items that do the job. Any axe is an axe. */
+	private transient Map<String, int[]> toolByKey = new HashMap<>();
+
+	/** The numbers of a tool: of the item of that name, else of every item that does its job, such as all axes for "Axe". */
+	int[] toolIds(String name)
+	{
+		int[] own = itemIds(name);
+		if (own.length > 0 || name == null || toolByKey == null)
+		{
+			return own;
+		}
+		return toolByKey.getOrDefault(ShopList.key(name), NONE);
+	}
+
 	/** What to mark for a crate, a bush or a farming patch that a route gets something from, with its menu option, or null. */
 	Shop thing(String name)
 	{
@@ -407,6 +459,7 @@ class Guide
 	{
 		String format;
 		Map<String, Shop> things;
+		Map<String, int[]> tools;
 		Map<String, Monster> monsters;
 		Map<String, List<Giver>> drops;
 	}
@@ -440,6 +493,18 @@ class Guide
 					});
 				}
 				thingByKey = things;
+				Map<String, int[]> kinds = new HashMap<>();
+				if (h.tools != null)
+				{
+					h.tools.forEach((name, ids) ->
+					{
+						if (name != null && ids != null)
+						{
+							kinds.put(ShopList.key(name), ids);
+						}
+					});
+				}
+				toolByKey = kinds;
 			}
 		}
 		catch (JsonParseException e)

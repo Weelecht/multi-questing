@@ -218,6 +218,8 @@ class ShopList
 		}
 		Route r = t.route;
 		Map<String, Sum> sums = new LinkedHashMap<>();
+		// Nothing is bought for what is made already: see Made.
+		Made made = Made.owning(r, have::owned);
 		for (int s = current.stop; s < r.stops() && s <= current.stop + AHEAD; s++)
 		{
 			boolean later = s > current.stop;
@@ -235,7 +237,7 @@ class ShopList
 				k++;
 				// An older route does not say how many to own, so buying ahead cannot be counted.
 				// What Quest Helper gets in the quest itself is not bought first.
-				if (p == null || t.inQuest(i) || !SHOP.equals(p.how) || (later && (l.stock <= 0 || !here(p, here, shop))))
+				if (p == null || made.needless(l) || t.inQuest(i) || !SHOP.equals(p.how) || (later && (l.stock <= 0 || !here(p, here, shop))))
 				{
 					continue;
 				}

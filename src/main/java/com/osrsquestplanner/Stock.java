@@ -24,6 +24,8 @@ final class Stock
 {
 	/** Up to so many steps away a use is "next". */
 	static final int NEAR_STEPS = 5;
+	/** How many stops behind the next bank the one next use of a tool may lie for the tool to stay with the player. The planner's number. */
+	static final int KEEP_STOPS = 15;
 	/** So many of the things that lie in the bank for later are listed. */
 	static final int MOST_BANKED = 40;
 
@@ -163,6 +165,8 @@ final class Stock
 		/** From the number of an item to the lines at which a quest hands it out or has it picked up. */
 		private final Map<Integer, List<Integer>> gives = new HashMap<>();
 		private final Map<Integer, String> names = new HashMap<>();
+		/** What the plan takes along as food somewhere on the route: it fills the places that are left, and gives way to everything else. */
+		private final Set<Integer> food = new HashSet<>();
 
 		private Index(Route route, RoomTable table, Teleports tele)
 		{
@@ -186,6 +190,19 @@ final class Stock
 				this.ids = ids;
 				this.last = last;
 			}
+		}
+
+		/** Whether the plan carries this as food. */
+		boolean food(int[] ids)
+		{
+			for (int id : ids)
+			{
+				if (food.contains(id))
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 
 		static Index of(Route r, RoomTable table, Teleports tele)
@@ -274,6 +291,13 @@ final class Stock
 						if (it.ids.length == 0 || coins(it.ids))
 						{
 							continue;
+						}
+						if (it.food)
+						{
+							for (int id : it.ids)
+							{
+								x.food.add(id);
+							}
 						}
 						Integer first = it.stop > 0 ? stopOf.get(it.stop) : null;
 						Integer last = first == null ? null : stopOf.get(Math.max(it.stop, it.until));
@@ -740,6 +764,8 @@ final class Stock
 		int size = r.lines.size();
 		int from = Math.max(0, Math.min(t.position(), size));
 		BankStretch stretch = BankStretch.of(r, from, banks);
+		// A tool whose next use is at most so many stops after the next bank stays with the player, as the planner keeps it (TOOL_NEAR there).
+		int keepTo = stretch.bankStop >= 0 ? stretch.bankStop + KEEP_STOPS : Integer.MAX_VALUE;
 		int end = from >= size ? size - 1 : Math.min(size - 1, stretch.end);
 		int bankStop = from < size && stretch.bankStop >= 0 ? r.file.stops.get(stretch.bankStop).n : 0;
 		int[] open = new int[size + 1];
@@ -798,7 +824,7 @@ final class Stock
 			String exact = row.members.size() == 1 ? h.names.apply(id) : null;
 			Row named = exact == null || exact.equalsIgnoreCase(row.name) ? row : copy(row, exact);
 			rows.add(named);
-			classify(named, ahead, t, h, x, needs, takes, from, end, nowStop, open, own);
+			classify(named, ahead, t, h, x, needs, takes, from, end, nowStop, open, own, keepTo);
 		}
 		// In the bank, needed before the next bank, and more of it than the list of things to take out asks for: a step that uses up
 		// what a thing made before it has used up as well, or a need that the list knows under another name.
@@ -850,10 +876,52 @@ final class Stock
 		{
 			for (Row row : rows)
 			{
-				if (p.ids.length > 0 && row.has(p.ids) && row.kind != Kind.NOW && row.kind != Kind.SOON && row.pack > p.keep)
+				if (p.ids.length == 0 || !row.has(p.ids) || row.pack <= p.keep)
 				{
-					row.put = Math.max(row.put, row.pack - p.keep);
-					row.pale = false;
+					continue;
+				}
+				if (row.kind == Kind.NOW || row.kind == Kind.SOON)
+				{
+					if (row.firm > 0)
+					{
+						continue;
+					}
+					// Thought to be needed only because its quest is still open, or because a step may want it. The plan knows what each step
+					// uses and takes it out again in time: it goes, and the list says when the plan has it back.
+					Integer stop = null;
+					for (int k = 0; k < r.file.stops.size() && stop == null; k++)
+					{
+						stop = p.stop > 0 && r.file.stops.get(k).n == p.stop ? Integer.valueOf(k) : null;
+					}
+					row.kind = stop == null ? Kind.DONE : Kind.LATER;
+					if (stop != null)
+					{
+						row.at = Math.max(from, r.firstLine(stop));
+						row.stop = p.stop;
+						row.steps = open[Math.min(size, row.at + 1)] - open[Math.min(size, from + 1)];
+					}
+					row.need = 0;
+					row.putNotes = row.notes > 0;
+				}
+				row.put = Math.max(row.put, row.pack - p.keep);
+				row.pale = false;
+			}
+		}
+		// What the plan keeps in the inventory over this visit stays, whatever is thought of it here: the next visit's list does not ask for it
+		// again. It can still go for room, last, like any tool.
+		BankVisit visit = visit(r, from);
+		if (visit != null && visit.keep != null)
+		{
+			for (BankVisit.Item k : visit.keep)
+			{
+				for (Row row : rows)
+				{
+					if (k.ids.length > 0 && row.has(k.ids) && row.kind == Kind.LATER && needs.put.stream().noneMatch(p -> row.has(p.ids)))
+					{
+						row.kind = Kind.KEEP;
+						row.put = 0;
+						row.putNotes = false;
+					}
 				}
 			}
 		}
@@ -876,6 +944,11 @@ final class Stock
 					in += h.stack(n.ids) ? (count(h.pack, n.ids) > 0 ? 0 : 1) : k;
 					taking.merge(n.ids[0], k, Bag::plus);
 				}
+				else if (n.soft && n.ids.length > 0 && n.toTake() > 0 && count(h.notes, n.ids) == 0)
+				{
+					// Taken out as notes: one place for all of them, unless notes of it are with the player already.
+					in += 1;
+				}
 			}
 			for (Row row : rows)
 			{
@@ -894,6 +967,22 @@ final class Stock
 				}
 			}
 		}
+		// Food fills what is left and gives way to everything else: its places are no reason to say that the way does not fit.
+		int flex = 0;
+		for (Row row : rows)
+		{
+			if (x.food(row.ids()))
+			{
+				flex += row.stack ? 0 : Math.max(0, row.pack - row.put) + (atBank ? row.take : 0);
+			}
+		}
+		if (atBank)
+		{
+			for (Needs.Row n : needs.rows)
+			{
+				flex += n.soft || n.ids.length == 0 || h.stack(n.ids) || !x.food(n.ids) ? 0 : n.toTake();
+			}
+		}
 		List<Row> tools = new ArrayList<>();
 		List<Row> soon = new ArrayList<>();
 		for (Row row : rows)
@@ -909,18 +998,38 @@ final class Stock
 		}
 		// The tool that is needed last goes first; one that the route names no use for goes before all of them.
 		tools.sort((a, b) -> Integer.compare(b.next == null ? Integer.MAX_VALUE : b.at, a.next == null ? Integer.MAX_VALUE : a.at));
-		int food = 0;
+		// How much food is wanted: what stays in the pack and what is to take out, and what the plan names that nobody can count ("Food").
+		int food = flex;
 		if (needs.visit != null && !needs.visit.box)
 		{
 			for (BankVisit.Item it : needs.visit.take)
 			{
-				food += it.food ? Math.max(1, it.quantity) : 0;
+				food += it.food && it.ids.length == 0 ? Math.max(1, it.quantity) : 0;
 			}
 		}
-		Room room = Room.of(t, x, h, from, end, out, in, taking, tools, soon, atBank, bankStop, near, food);
+		Room room = Room.of(t, x, h, from, end, out, in, taking, tools, soon, atBank, bankStop, near, food, flex);
 		rows.sort((a, b) -> a.kind != b.kind ? a.kind.compareTo(b.kind) : a.next != null && b.next != null && a.steps != b.steps ? Integer.compare(a.steps, b.steps)
 			: (a.next == null) != (b.next == null) ? (a.next == null ? 1 : -1) : a.name.compareToIgnoreCase(b.name));
 		return new Stock(rows, room, atBank, bankStop);
+	}
+
+	/** The bank visit that the player is at: the line itself, or the last one before it at this stop. Not a deposit box. Null when there is none. */
+	private static BankVisit visit(Route r, int from)
+	{
+		if (from < 0 || from >= r.lines.size())
+		{
+			return null;
+		}
+		int stop = r.lines.get(from).stop;
+		for (int i = from; i >= 0 && r.lines.get(i).stop == stop; i--)
+		{
+			Line l = r.lines.get(i);
+			if (l.kind == Line.Kind.BANK && l.bank != null && !l.bank.box)
+			{
+				return l.bank;
+			}
+		}
+		return null;
 	}
 
 	private static Row copy(Row row, String name)
@@ -984,7 +1093,7 @@ final class Stock
 		return (int) Math.min(Integer.MAX_VALUE, sum + max);
 	}
 
-	private static void classify(Row row, List<Use> ahead, Tracker t, Held h, Index x, Needs needs, List<BankList.Row> takes, int from, int end, int nowStop, int[] open, boolean own)
+	private static void classify(Row row, List<Use> ahead, Tracker t, Held h, Index x, Needs needs, List<BankList.Row> takes, int from, int end, int nowStop, int[] open, boolean own, int keepTo)
 	{
 		Route r = t.route;
 		int size = r.lines.size();
@@ -1061,7 +1170,9 @@ final class Stock
 			row.what = next.what + (next.spent ? ", used up" : "");
 			boolean here = row.at <= end && (row.at <= from || r.lines.get(row.at).stop == nowStop);
 			boolean lasting = row.tool != null || next.tool || next.travel;
-			row.kind = here ? Kind.NOW : row.at <= end || need > 0 ? Kind.SOON : lasting && (row.quests >= 2 || next.travel) ? Kind.KEEP : Kind.LATER;
+			// A tool stays when several things ahead use it, or when its one next use is not far behind the next bank.
+			boolean notFar = row.at < size && r.lines.get(row.at).stop <= keepTo;
+			row.kind = here ? Kind.NOW : row.at <= end || need > 0 ? Kind.SOON : lasting && (row.quests >= 2 || next.travel || notFar) ? Kind.KEEP : Kind.LATER;
 		}
 		row.where = row.pack > 0 ? Where.WITH : row.worn > 0 ? Where.WORN : row.notes > 0 ? Where.NOTES : row.bank > 0 ? Where.BANK : h.bank == null ? Where.UNSEEN : Where.MISSING;
 		switch (row.kind)

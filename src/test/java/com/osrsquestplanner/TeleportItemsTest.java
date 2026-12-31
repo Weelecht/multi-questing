@@ -42,6 +42,11 @@ public class TeleportItemsTest
 	private static final int RING1 = 2566;
 	private static final int RING8 = 2552;
 	private static final int DRAMEN = 772;
+	private static final int CLOAK1 = 13121;
+	/** The easy Ardougne diary, which the cloak's teleport to the monastery asks for. */
+	private static final int ARDOUGNE_EASY = 4458;
+	/** As the planner writes it: by cloak to the monastery, 52 tiles to the fairy ring DJP, and the ring to CKS. */
+	private static final String BOARD = "\"board\":{\"teleport\":\"Ardougne cloak: Monastery\",\"net\":\"Fairy ring\",\"stop\":\"DJP\",\"at\":[2658,3230,0],\"tiles\":52},";
 	private static final Spot FIELD = new Spot(3150, 3340, 0);
 	private static final Spot DRAYNOR_BANK = new Spot(3093, 3243, 0);
 
@@ -375,10 +380,95 @@ public class TeleportItemsTest
 		assertEquals(Collections.singletonList("1 x Dramen staff"), marks());
 		game.bank();
 		assertEquals("no staff", word(0));
+		// The lunar staff while Lunar Diplomacy makes it works like a dramen staff (Staff.PARTS).
+		game.worn(Staff.PARTS[1], 1);
+		assertEquals("ready", word(0));
+		game.worn().bank(Staff.PARTS[0], 1);
+		assertEquals("staff in bank", word(0));
+		assertEquals(Collections.singletonList("1 x Lunar staff - pt1"), marks());
+		game.bank();
 		// After the elite Lumbridge and Draynor diary no staff is needed.
 		facts.numbers.put(-Staff.DIARY_DONE, 1);
 		game.tick++;
 		assertEquals("ready", word(0));
+	}
+
+	/** Stop 3 of the test route by cloak and fairy ring instead of the spell. */
+	private static String boarded(String board)
+	{
+		String text = BankListTest.route("", "");
+		String spell = "\"travel\":\"Varrock Teleport\"";
+		assertTrue(text.contains(spell));
+		return text.replace(spell, board + "\"travel\":\"Fairy ring: CKS\"");
+	}
+
+	@Test
+	public void theRouteSaysWhichTeleportComesBeforeTheNetwork()
+	{
+		RouteFile f = RouteFile.parse(GSON, boarded(BOARD));
+		RouteFile.Board b = f.stops.get(2).board;
+		assertEquals("Ardougne cloak: Monastery", b.teleport);
+		assertEquals("Fairy ring", b.net);
+		assertEquals("DJP", b.stop);
+		assertEquals(52, b.tiles);
+		assertEquals(2658, b.at[0]);
+		assertEquals("Fairy ring: CKS", f.stops.get(2).travel);
+		assertNull("the other stops have none", f.stops.get(3).board);
+		assertNull("an older route has none", RouteFile.parse(GSON, BankListTest.route("", "")).stops.get(2).board);
+		assertNull("without a teleport it says nothing", RouteFile.parse(GSON, boarded("\"board\":{\"net\":\"Fairy ring\",\"stop\":\"DJP\"},")).stops.get(2).board);
+		// The table knows the planner's name and Shortest Path's for it.
+		assertEquals(1, DATA.ways("Ardougne cloak: Monastery").size());
+		assertEquals(DATA.ways("Ardougne cloak: Monastery"), DATA.ways("Ardougne cloak: Kandarin Monastery"));
+	}
+
+	@Test
+	public void aTeleportOfYourOwnBeforeTheNetworkIsAskedForToo()
+	{
+		// At the bank of Draynor, stop 2. Stop 3: by cloak to the monastery, then the fairy ring. Stop 4, with the next bank: a ring of dueling.
+		Route route = Route.of(RouteFile.parse(GSON, boarded(BOARD)), TestData.GUIDE);
+		tracker = new Tracker(route);
+		tracker.jump(route.firstLine(1));
+		here = DRAYNOR_BANK;
+		facts.numbers.put(-ARDOUGNE_EASY, 1);
+		game.inventory().bank(CLOAK1, 1, DRAMEN, 1, RING8, 1);
+		TeleportItems.Along a = items.along();
+		assertEquals("0 of 3 teleports ready", TeleportLines.count(a));
+		assertEquals(Arrays.asList("Ardougne cloak: Monastery", "Fairy ring: CKS", "Ring of dueling: Ferox Enclave"), a.open.stream().map(r -> r.use.name).collect(Collectors.toList()));
+		assertEquals(Arrays.asList("in bank", "staff in bank", "in bank"), a.open.stream().map(r -> r.word).collect(Collectors.toList()));
+		assertEquals(Arrays.asList("1 x Ardougne cloak 1", "1 x Dramen staff", "1 x Ring of dueling"), marks());
+		// Worn or in the bag, the cloak counts either way; the staff in the bag is with you.
+		game.worn(CLOAK1, 1).inventory(DRAMEN, 1, RING8, 1).bank();
+		assertEquals("3 of 3 teleports ready", TeleportLines.count(items.along()));
+		assertTrue(marks().isEmpty());
+		game.worn().inventory(CLOAK1, 1, DRAMEN, 1, RING8, 1);
+		assertEquals("3 of 3 teleports ready", TeleportLines.count(items.along()));
+		// Nobody has the cloak: the staff alone is not the way that the route planned.
+		game.inventory(DRAMEN, 1, RING8, 1).bank();
+		a = items.along();
+		assertEquals("2 of 3 teleports ready", TeleportLines.count(a));
+		assertEquals("Ardougne cloak: Monastery", a.open.get(0).use.name);
+		assertEquals("missing", a.open.get(0).word);
+		assertEquals(TeleportCheck.State.MISSING, a.open.get(0).state);
+		// The bank was never opened: nothing is claimed.
+		MadeUp unseen = new MadeUp().inventory(DRAMEN, 1, RING8, 1);
+		BankList other = new BankList(() -> tracker, unseen.client, BANKS);
+		other.start(unseen.bag);
+		TeleportItems fresh = new TeleportItems(() -> rides, () -> tracker, () -> here, () -> facts, () -> on, unseen.client, other, DATA);
+		assertEquals("bank not seen", fresh.along().open.get(0).word);
+		// With the cloak but without the diary it does not take you there.
+		facts.numbers.remove(-ARDOUGNE_EASY);
+		game.inventory(CLOAK1, 1, DRAMEN, 1, RING8, 1);
+		assertEquals("locked", items.along().open.get(0).word);
+		facts.numbers.put(-ARDOUGNE_EASY, 1);
+		// On the journey itself, without a way from Shortest Path, the route's own way stands: first the cloak, then the ring.
+		tracker.jump(route.firstLine(2));
+		game.tick++;
+		List<TeleportCheck.Result> now = items.results();
+		assertEquals(Arrays.asList("Ardougne cloak: Monastery", "Fairy ring: CKS", "Ring of dueling: Ferox Enclave"), now.stream().map(r -> r.use.name).collect(Collectors.toList()));
+		assertEquals(Arrays.asList("ready", "wield staff", "ready"), now.stream().map(r -> r.word).collect(Collectors.toList()));
+		// What Shortest Path shows is the journey of the moment: the route's own way is not asked for beside it.
+		box("Lumbridge Teleport");
+		assertEquals(Arrays.asList("Lumbridge Teleport", "Ring of dueling: Ferox Enclave"), items.results().stream().map(r -> r.use.name).collect(Collectors.toList()));
 	}
 
 	@Test

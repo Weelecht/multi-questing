@@ -493,6 +493,66 @@ public class StockTest
 		assertEquals("of one kind the two that are too many go", 2, row(s, PLANK).put);
 	}
 
+	/**
+	 * Stop 1 with a bank on the way in (Zero), stop 2 with a bank on the way in (Alpha 1 and 2), then so many stops with nothing to do, and a
+	 * last one where Gamma uses the hammer and the boots. keep: what the plan keeps over the first visit, as the route text has it, or "".
+	 */
+	private static Route far(int between, String keep)
+	{
+		StringBuilder stops = new StringBuilder(HEAD)
+			.append("{\"n\":1,\"place\":\"Town\",\"at\":[3093,3243,0],\"bank\":true,\"banks\":[{\"name\":\"Draynor bank\",\"at\":[3093,3243,0],\"when\":\"way\",\"take\":[]").append(keep).append("}],")
+			.append("\"visits\":[{\"quest\":\"Zero\",\"steps\":\"1\"}]},")
+			.append("{\"n\":2,\"place\":\"City\",\"at\":[3185,3441,0],\"bank\":true,\"banks\":[{\"name\":\"Varrock west bank\",\"at\":[3185,3437,0],\"when\":\"way\",\"take\":[]}],")
+			.append("\"visits\":[{\"quest\":\"Alpha\",\"steps\":\"1-2\"}]},");
+		for (int i = 0; i < between; i++)
+		{
+			stops.append("{\"n\":").append(3 + i).append(",\"place\":\"Field ").append(i).append("\",\"at\":[").append(3200 + i).append(",3300,0],\"visits\":[{\"quest\":\"Walk\",\"extra\":[{\"text\":\"Walk on.\"}]}]},");
+		}
+		stops.append("{\"n\":").append(3 + between).append(",\"place\":\"Far\",\"at\":[3212,3424,0],\"visits\":[{\"quest\":\"Gamma\",\"steps\":\"1\"}]}]}");
+		return Route.of(RouteFile.parse(GSON, stops.toString()), Guide.read(GSON, new StringReader(GUIDE)));
+	}
+
+	@Test
+	public void aToolWithOneUseNotFarBehindTheNextBankStays()
+	{
+		// One quest uses the hammer, behind the bank of stop 2: the planner keeps such a tool for up to fifteen stops, and so does the list.
+		Stock s = stock(new Tracker(far(0, "")), held(map(HAMMER, 1, BOOTS, 1, CHISEL, 1), map(), map()), true, false);
+		Stock.Row hammer = row(s, HAMMER);
+		assertEquals(Stock.Kind.KEEP, hammer.kind);
+		assertTrue(hammer.when(), hammer.when().startsWith("Keep: next in ") && hammer.when().contains("Gamma"));
+		assertFalse(hammer.puts());
+		assertEquals("no tool: the boots can go until then", Stock.Kind.LATER, row(s, BOOTS).kind);
+		assertEquals(1, row(s, BOOTS).put);
+		// Fifteen stops behind that bank it still stays, sixteen stops behind it goes.
+		assertEquals(Stock.Kind.KEEP, row(stock(new Tracker(far(14, "")), held(map(HAMMER, 1), map(), map()), true, false), HAMMER).kind);
+		Stock.Row gone = row(stock(new Tracker(far(15, "")), held(map(HAMMER, 1), map(), map()), true, false), HAMMER);
+		assertEquals(Stock.Kind.LATER, gone.kind);
+		assertEquals(1, gone.put);
+	}
+
+	@Test
+	public void whatThePlanKeepsOverABankVisitIsNotFramed()
+	{
+		Stock.Held h = held(map(BOOTS, 1, HAMMER, 1, CHISEL, 1), map(), map());
+		assertEquals("without a word of the plan the boots go", 1, row(stock(new Tracker(far(0, "")), h, true, false), BOOTS).put);
+		// The plan keeps the planks in the inventory over this visit: its next visit will not ask for them again.
+		Route r = far(0, ",\"keep\":[{\"item\":\"Plank\",\"quantity\":3,\"stop\":2}]");
+		assertEquals(1, r.lines.get(0).bank.keep.size());
+		Stock s = stock(new Tracker(r), held(map(PLANK, 3, CHISEL, 1), map(), map()), true, false);
+		Stock.Row plank = row(s, PLANK);
+		assertEquals("one is for Alpha behind the next bank: kept by the plan", Stock.Kind.KEEP, plank.kind);
+		assertEquals(0, plank.put);
+		assertTrue("the chisel is for Zero at this stop: nothing goes", s.puts().isEmpty());
+		// Without that word they go.
+		Stock plain = stock(new Tracker(far(0, "")), held(map(PLANK, 3, CHISEL, 1), map(), map()), true, false);
+		assertEquals(Stock.Kind.LATER, row(plain, PLANK).kind);
+		assertEquals(3, row(plain, PLANK).put);
+		// After the bank step is ticked, still at that bank: the same.
+		Tracker t = new Tracker(r);
+		t.toggle(0);
+		assertEquals(Stock.Kind.KEEP, row(stock(t, held(map(PLANK, 3), map(), map()), true, false), PLANK).kind);
+	}
+
 	@Test
 	public void anOldRouteWithoutBankVisitsOrTableStillGetsItsAnswers()
 	{

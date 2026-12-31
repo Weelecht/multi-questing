@@ -6,38 +6,45 @@ Quest Helper takes you through one quest, then the next. This plugin is for **mu
 
 **It works together with [Quest Helper](https://github.com/Zoinkwiz/quest-helper).** Quest Helper guides you inside each quest. Multi questing tells you which quest to open now, how far to do it, when to switch to another one, what to bring and how to get there.
 
-**An example**, stop 210 of the [test route](demo/README.md): one boat trip to Entrana, three quests. You see Mazion for *The Hand in the Sand*, get the fire feather for *Heroes' Quest*, and start *Enlightened Journey* with Auguste. One quest at a time, you would sail there at least once for each.
-
 The plugin shows where you are in the route, which quest to do now and up to which point, what to bring and what comes next. It is for **ironmen and main accounts**.
 
-| The box on screen | The side panel |
-|:---:|:---:|
-| <img src="docs/box.png" alt="The box with the quest to do now, what to bring and what comes next"> | <img src="docs/panel.png" alt="The side panel with the current stop and the list of steps"> |
+## From quest to quest
+
+Stop 196 of the [test route](demo/README.md) is one trip to Rellekka that serves three quests. You do the first part of *Olaf's Quest*, go to the iceberg with Larry for *Cold War*, and then start *The Fremennik Isles*. One quest at a time, you would go there at least once for each.
+
+<img src="docs/switch.png" alt="The box on screen in four pictures: Olaf's Quest up to a point, the Switch button lit because it is time for Cold War, Cold War with its items in the bag, then The Fremennik Isles">
+
+The box says how far to go in each quest. When it is time for another one, **Switch** lights up.
+
+### The order of the tasks
+
+The side panel has everything in the order to do it: how to get there, what to buy or make first, the bank, and then the steps of each quest.
+
+<p align="center"><img src="docs/order.png" alt="The side panel at stop 196: travel, buy first, make first, bank, Olaf's Quest, then Cold War"></p>
 
 ## What it does
 
-- **One part of a quest at a time.** A small box names the quest to follow in Quest Helper and how far to go before you leave: "Until: ...". It stays the same from the first step of that part to the last.
-- **When to switch.** The route leaves a quest where another one can be served on the same trip, and comes back to it later.
-- **What to bring.** Only what you have to bring: for this part of the quest, and for everything at the stop that comes next, of all quests together. It says whether you have it with you, in the bank or not yet. What a quest hands out on the spot is left to Quest Helper.
-- **Moves on by itself** when a quest's progress, a talk, a place or an item shows that the part is done. Next, Back, Skip and Undo are always there.
-- **Switch.** One button takes Quest Helper to the quest of the route. It pulses when it is time to press it.
-- **What comes next.** The next stops of the plan are numbers on the minimap and the world map.
-- **Where a quest starts.** Who gives a quest of the plan is outlined in blue, with "Start:" and the quest's name, from the journey there until the game lists the quest as started. Also beside Quest Helper's own mark.
-- **An orange path.** The path that the plugin asks Shortest Path for is an orange line, in the world and on both maps. The colour is a setting, and a switch gives back the look you chose in Shortest Path, whose settings are never changed.
-- **Travel, shopping and training between quests** are steps of their own, marked in the game. Every kind of marking has its own switch.
-- **Who to travel with.** On a journey the captain, pilot, quetzal, rug merchant, fairy ring, spirit tree or whatever takes you there is outlined in green, with what to choose: "Captain Tobias: Musa Point". Also without Shortest Path.
-- **What comes after this, around you.** The person, object or item you need now is outlined in green, and so is the door or ladder that is next on the way. What the next steps need has a thin light grey outline when it is near, so you see where you will go after this: blue where a quest starts, red-orange where monsters are. Nothing leads to these outlines, and they never cover what Quest Helper marks.
-- **Buy first.** What a step needs is bought or picked up before it: the path leads to the shop, the seller is outlined, and the way to the step itself only shows once you carry the item. What you have in the bank is taken out, not bought again: nothing is marked, signed or said for it at its shop, and with 3 of 5 in the bank only 2 are asked for. A shopping trip for things you already have is passed over. Open your bank once so that the plugin knows what is in it; it remembers the last look.
-- **Make first.** Something to make is a step of its own, and the box says how in one sentence: "Use the Weeds on the Pot to make a Pot of weeds", "Use the Flax on the Spinning wheel to make 2 Bow string". Both items are outlined in your inventory, the first with a 1 and the second with a 2. The path leads to the furnace, wheel or anvil, which is outlined, and the box lists what it is made from and what of that you miss. Where more than two things go together, it names what you need and no order.
-- **Crates, bushes and patches.** Where an item comes out of a thing that stands there, the box says what to do with it, "Search the Crate for 6 Goblin mail" or "Rake the patch for Weeds. You need the Rake", and the thing is outlined.
-- **Bank first.** Each visit to a bank that the planner made is a step of its own, with the way to that bank and a list of what to take out and what to put away. Between the visits the box says ahead of time what the coming steps need that is not with you: "Take before you go: ...". In the open bank those items have a frame with the number still to take. Paint only.
-- **What to keep, what to bank.** The part "Items" of the side panel lists what you carry, wear and have in the bank by when the route next needs it, in how many steps and at which stop, and what you are done with. With the bank open, an orange frame is on everything in your pack that can go, and a short list says how many places that frees. Tools that several quests use stay with you.
-- **Room in the pack.** Before a stretch without a bank the box says how many places to keep free for what the quests hand out and what is picked up, and says so ahead when it cannot fit in one go.
-- **Coins.** The box says about how many coins the coming purchases, fares and fees take before the next bank, and how many more to take. In the bank the coins are marked until you carry enough.
-- **In a shop** it outlines what the route wants bought, with how many more, until you have them. It says when the shop has too few or your coins will not reach. It never buys anything.
-- **Teleports ready?** Each teleport on the way says whether its runes or its item are with you, in the bank or missing. At a bank the box lists what the next teleports still need, and the open bank shows a frame around those items. Paint only.
-- **Remembers** the route and your place in it for each account.
-- **Without Quest Helper** it shows and marks every step of a quest itself. That is the fallback, and a setting for those who want it.
+**Do several quests at once, on one route.** The route can hold every quest in the game, over 200, in an order that saves travel and training. Do them all, or only the ones you choose.
+
+- **Quests:** which quest to do now, how far, and when to switch
+- **Quest Helper:** guides you inside each quest; **Switch** takes it to the right one
+- **Progress:** follows the game and moves on by itself
+- **Path:** an orange line to the next step, with who to travel with outlined
+- **Items:** what to buy, gather or make first, and where
+- **Bank:** what to take out, what to put away, what you need later
+- **Before you go:** coins, teleports and free inventory places
+- **Marks:** where quests start, what to use, and what comes next
+
+### About how much time it saves
+
+A new account doing every quest, against the same quests one at a time in the wiki's recommended order:
+
+| | Ironman | Main |
+|---|---|---|
+| **Questing only** (you have the levels) | about 10 hours of travel, 34% | about 4 hours of travel, 22% |
+| **Complete** (with the training quests need) | about 35 hours of travel and training, 10% | about 16 hours of travel and training, 8% |
+
+These are estimates from a simple model, not real play time. Talking and cutscenes are not counted. An account with quests already done saves less.
 
 ## What it does not do
 
@@ -55,6 +62,7 @@ The route is made outside the game, by a planner.
 4. Copy the route in the planner.
 5. Back in RuneLite, press **Load route from clipboard**.
 6. Follow the box. **Done** (or **Next**), **Skip**, **Back** and **Undo** are there when you need them, and you can click a line in the list to jump to it.
+7. For another route: copy it and press **Load route from clipboard** again. It takes the place of the old one and keeps the ticks that fit. To start clean, press **Remove this route** on the **About** tab first.
 
 **Copy my account** puts your quests, skills, diaries, items, position and character name on your own clipboard. It happens only when you press the button, and the plugin sends it nowhere.
 

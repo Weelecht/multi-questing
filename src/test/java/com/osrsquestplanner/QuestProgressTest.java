@@ -127,7 +127,7 @@ public class QuestProgressTest
 	@Test
 	public void saysHonestlyWhenTheGameDoesNotTell()
 	{
-		Route r = route(visit("Cook's Assistant", "1-5"), visit("Dragon Slayer I", "1-29"), visit("Rune Mysteries", "1-4"));
+		Route r = route(visit("Cook's Assistant", "1-5"), visit("Dragon Slayer I", "1-29"), visit("The Restless Ghost", "1-8"));
 		assertNull("not begun: start at the first step, nothing to ask", QuestProgress.note(line(r, "Cook's Assistant", 1), game));
 		game.started.add("COOKS_ASSISTANT");
 		String dark = QuestProgress.note(line(r, "Cook's Assistant", 1), game);
@@ -139,9 +139,11 @@ public class QuestProgressTest
 		String coarse = QuestProgress.note(line(r, "Dragon Slayer I", 3), game);
 		assertNotNull(coarse);
 		assertTrue(coarse, coarse.contains("steps 3 to 24"));
-		number("Rune Mysteries", 1);
-		String two = QuestProgress.note(line(r, "Rune Mysteries", 2), game);
-		assertTrue("the talisman and the notes share a number: " + two, two != null && two.contains("steps 2 to 3") && two.contains("I am here"));
+		// The way to Father Urhney's hut and the talk with him share the number 2. (Rune Mysteries was the example here until Aubury's
+		// second talk got its own number in helper-pairs.json: there the steps no longer share one.)
+		number("The Restless Ghost", 1);
+		String two = QuestProgress.note(line(r, "The Restless Ghost", 2), game);
+		assertTrue("the way to the hut and the talk in it share a number: " + two, two != null && two.contains("steps 2 to 3") && two.contains("I am here"));
 	}
 
 	/** The user's case: nobody pressed import, a route is pasted, and four quests are half done. */

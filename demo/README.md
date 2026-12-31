@@ -12,7 +12,7 @@ You can load it on any account. The box then shows the items and progress of you
 
 ## The mock account
 
-A mid-level **ironman**, combat level 81, with 96 of 192 quests done and 173 quest points. The route has the other quests, in 697 stops, and starts in Lumbridge with an empty bank.
+A mid-level **ironman**, combat level 81, with 96 of 192 quests done and 173 quest points. The route has the other quests, in 742 stops, and starts in Lumbridge with an empty bank.
 
 | Skill | Level | Skill | Level | Skill | Level |
 |---|---|---|---|---|---|

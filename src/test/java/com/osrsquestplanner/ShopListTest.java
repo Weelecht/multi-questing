@@ -355,27 +355,26 @@ public class ShopListTest
 		assertTrue("something we do not know as an item: nothing is said", plan(route(stop(1, buy("Feather", 5, 5, "\"price\":3,\"coin\":\"Points\""))), stock).notes.isEmpty());
 	}
 
-	/** The route in the demo folder, stop 4: needles at the Fortis Silk Stall, where stop 7 buys silk. */
+	/** Needles at the Fortis Silk Stall now, where the next stop buys silk. */
 	@Test
-	public void theTestRouteAtTheSilkStall() throws Exception
+	public void twoStopsAtTheSilkStall()
 	{
-		String text = new String(Files.readAllBytes(Paths.get("demo/test-route.txt")), StandardCharsets.UTF_8);
-		Route r = Route.of(RouteFile.parse(GSON, text.trim()), GUIDE);
-		int stop = 0;
-		while (r.file.stops.get(stop).n != 4)
-		{
-			stop++;
-		}
-		assertEquals("Fortis Silk Stall", r.file.stops.get(stop).pickups.get(0).from);
-		Tracker t = new Tracker(r);
-		t.jump(r.firstLine(stop));
+		String stall = "\"from\":\"Fortis Silk Stall\",\"at\":[1677,3114,0]";
+		Tracker t = route(stop(1, buy("Needle", 4, 4, stall)), stop(2, buy("Silk", 15, 15, stall)));
 		here = AT_STALL;
 		title = "Fortis Silk Stall";
 		ShopList.Plan p = plan(t, slot(0, SILK, 50), slot(1, NEEDLE, 10), slot(2, GUIDE.itemIds("Thread")[0], 100));
 		assertEquals(Arrays.asList("1: 4 more", "0: 15 more"), labels(p));
-		assertEquals(Arrays.asList("Needle | 4 more", "Silk (stop 7) | 15 more"), rows(p));
-		assertTrue("this route has no prices yet", p.notes.isEmpty());
-		// Every purchase of the route finds its line: a line for each pickup, in their order.
+		assertEquals(Arrays.asList("Needle | 4 more", "Silk (stop 2) | 15 more"), rows(p));
+		assertTrue("this route has no prices", p.notes.isEmpty());
+	}
+
+	/** The route in the demo folder: every purchase finds its line, a line for each pickup, in their order. */
+	@Test
+	public void everyPurchaseOfTheTestRouteHasItsLine() throws Exception
+	{
+		String text = new String(Files.readAllBytes(Paths.get("demo/test-route.txt")), StandardCharsets.UTF_8);
+		Route r = Route.of(RouteFile.parse(GSON, text.trim()), GUIDE);
 		int lines = 0;
 		List<String> bought = new ArrayList<>();
 		for (int s = 0; s < r.stops(); s++)

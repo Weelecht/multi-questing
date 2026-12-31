@@ -10,8 +10,12 @@ import java.util.Objects;
  * Quest Helper guides every quest it has, from the first tick to the last: whether it has answered yet, answers late, closes and opens in
  * between, or never says a word, as the version on the Plugin Hub, where the player opens the quest by hand. Nothing that happens between
  * two steps of a quest changes who guides. Our own steps are for a missing Quest Helper, for what it has no guide for, and for the player
- * who chose them. A request without the right answer is repeated, with growing pauses, for as long as it takes. The player always wins:
- * who picks another quest in Quest Helper is left alone until they choose to go on, with the Switch button.
+ * who chose them. A request without the right answer is repeated, with growing pauses, for as long as it takes.
+ *
+ * The route never waits by itself. A quest that the player picks in Quest Helper by their own hand is a look aside (aside): it stays, we
+ * ask for nothing, and the Switch button draws the eye, for as long as the plan stands at the same part. When the plan moves on, the
+ * player follows the route and Quest Helper goes with it, unless they are doing that other quest: see stands(). Who wants to do
+ * something else for a while presses "Pause the route" (pause): only then Quest Helper is left alone altogether.
  *
  * Quest Helper is on the quest of the plan, or on none: while the plan does something else, such as a purchase, the quest that it still
  * shows is put away after a moment (close), and asked for again when the plan comes back to it. What the player opened there by their own
@@ -79,8 +83,19 @@ class Conductor
 	private String last;
 	private String old;
 	private boolean got;
+	/** The player pressed "Pause the route": Quest Helper is left alone and nothing of ours shows, until they go on. */
 	private boolean paused;
+	/** The player looks at another quest in Quest Helper, picked by their own hand, and which one. */
+	private boolean aside;
 	private String chosen;
+	/** Where the plan stood when that look began, and whether the player is doing that quest: it has moved on since. */
+	private Object asideAt;
+	private boolean doing;
+	/** Where the plan stands and whether there is a fight, see stands(). */
+	private Object place;
+	private boolean fight;
+	/** Done or Next was pressed during a look aside: it ends once the plan stands at its new place. */
+	private boolean following;
 	private List<String> wanted = Collections.emptyList();
 	/**
 	 * The quest that the player opened in Quest Helper by their own hand, as far as we can tell: they pressed Switch for it, or started it
@@ -119,7 +134,8 @@ class Conductor
 		{
 			this.guiding = guiding;
 			this.there = there;
-			paused = false;
+			aside = false;
+			doing = false;
 			asked = null;
 			tried = null;
 			heard = false;
@@ -151,6 +167,9 @@ class Conductor
 		had = null;
 		began = 0;
 		settle = SETTLE;
+		// What Quest Helper opens again after signing in is its own doing, not a look of the player.
+		aside = false;
+		doing = false;
 	}
 
 	/** Nothing is being put away. */
@@ -166,18 +185,83 @@ class Conductor
 		told = false;
 	}
 
-	/** Go on with the route after the player chose something else. */
+	/** The player pressed "Pause the route": to do something else for a while. Quest Helper is left alone until resume(). */
+	void pause()
+	{
+		paused = true;
+		aside = false;
+		doing = false;
+		following = false;
+		asked = null;
+		calm();
+	}
+
+	/** The player pressed "Go on with the route": Quest Helper is asked for the quest of the plan at the next tick. */
 	void resume()
 	{
 		paused = false;
+		back();
+	}
+
+	/** The player pressed Done or Next: they go on with the route, and Quest Helper goes with them once the plan stands at its new place. */
+	void follow()
+	{
+		following = aside;
+	}
+
+	/** The look aside is over: Quest Helper is asked for the quest of the plan at the next tick. */
+	private void back()
+	{
+		aside = false;
+		doing = false;
+		following = false;
 		asked = null;
 		tries = 0;
+	}
+
+	/**
+	 * Once a tick, before tick(), for the look aside. It lasts while the plan stands at the same part. When the plan has moved on, by
+	 * the game or by a button, the player follows the route: the look is over, and Quest Helper goes to the quest of the new part. Not
+	 * in the middle of a fight. And not when the player is doing the quest they picked: then it stays, and the Switch button draws the eye.
+	 * place: stands for the part of the plan, also where that is no quest
+	 * fight: there is a fight now
+	 * busy: the quest that the player looks at has moved on since they picked it
+	 */
+	void stands(Object place, boolean fight, boolean busy)
+	{
+		this.place = place;
+		this.fight = fight;
+		doing |= aside && busy;
+	}
+
+	/** In look() and tick(), once it is known what the plan wants now: whether the look aside is over. See stands(). */
+	private void arrive()
+	{
+		if (!aside)
+		{
+			following = false;
+			return;
+		}
+		if (selected != null && wanted.contains(selected))
+		{
+			// The route has come to the quest that the player looks at: it is open already, nothing to ask.
+			aside = false;
+			doing = false;
+			following = false;
+			asked = wanted.get(0);
+			return;
+		}
+		if (following || (!doing && !fight && !Objects.equals(place, asideAt)))
+		{
+			back();
+		}
+		following = false;
 	}
 
 	/** Ask again for the same quest, for example because our own path replaced that of Quest Helper. Nothing on screen changes by it. */
 	void again()
 	{
-		if (!paused)
+		if (!paused && !aside)
 		{
 			asked = null;
 			tries = 0;
@@ -194,6 +278,7 @@ class Conductor
 		this.wanted = wanted;
 		this.part = part;
 		forget();
+		arrive();
 	}
 
 	/** The player's own opening of a quest counts until the plan wants another one. */
@@ -228,13 +313,9 @@ class Conductor
 		this.wanted = wanted;
 		this.part = part;
 		forget();
+		arrive();
 		closing = null;
 		began = Math.max(0, began - 1);
-		if (paused && selected != null && wanted.contains(selected))
-		{
-			paused = false; // the route has come to the quest that the player is doing
-			asked = wanted.get(0);
-		}
 		if (settle > 0)
 		{
 			settle--;
@@ -244,7 +325,7 @@ class Conductor
 		}
 		away();
 		off = toSwitch() != null && !shows() && !over() ? off + 1 : 0;
-		if (!there || guiding == Guiding.OWN || paused || wanted.isEmpty())
+		if (!there || guiding == Guiding.OWN || paused || aside || wanted.isEmpty())
 		{
 			return null;
 		}
@@ -280,7 +361,7 @@ class Conductor
 			deaf |= !heard && tries >= 2;
 		}
 		asked = name;
-		wait = pause();
+		wait = patience();
 		tries++;
 		paging = page;
 		pathing = repath;
@@ -303,8 +384,8 @@ class Conductor
 	/**
 	 * Once a tick, in tick(): the plan does something that is not for Quest Helper, such as a purchase, a bank or a task of our own, and
 	 * Quest Helper still has a quest open. It would go on pointing somewhere else. So after a moment that quest is put away, unless the
-	 * player opened it there by their own hand: then the route waits, and it stays. Not at once: the plan may be back at the quest
-	 * right away, and then it never closed.
+	 * player opened it there by their own hand: that one stays, see stands(). Not at once: the plan may be back at the quest right
+	 * away, and then it never closed.
 	 */
 	private void away()
 	{
@@ -319,7 +400,7 @@ class Conductor
 		{
 			toClose = null;
 		}
-		boolean free = there && guiding != Guiding.OWN && !paused && wanted.isEmpty();
+		boolean free = there && guiding != Guiding.OWN && !paused && !aside && wanted.isEmpty();
 		// Where it says what it shows, that quest is in the way. Where it never does: the one that the plan had it on last, said once.
 		String extra = !free ? null : heard ? selected : deaf && !told ? had : null;
 		if (extra == null)
@@ -380,8 +461,8 @@ class Conductor
 	}
 
 	/**
-	 * The player pressed Switch: back to the quest of the plan, whatever Quest Helper shows now, and also when the route waits because
-	 * the player chose another quest there. Where Quest Helper never answers, the press counts as "the player has it open".
+	 * The player pressed Switch: back to the quest of the plan, whatever Quest Helper shows now, also the quest that the player picked
+	 * there by their own hand. Where Quest Helper never answers, the press counts as "the player has it open".
 	 * @return the name to ask Quest Helper for at once, with its page, or null when there is nothing to switch to
 	 */
 	String press()
@@ -391,19 +472,20 @@ class Conductor
 		{
 			return null;
 		}
-		if (!name.equals(tried) || paused)
+		if (!name.equals(tried) || aside)
 		{
 			// What it shows now is not a choice of the player any more, should it come up again.
 			old = last;
 			got = false;
 		}
-		paused = false;
+		aside = false;
+		doing = false;
 		closed = false;
 		pressed = name;
 		tried = name;
 		asked = name;
 		tries = 0;
-		wait = pause();
+		wait = patience();
 		tries = 1;
 		paging = true;
 		pathing = false;
@@ -423,7 +505,7 @@ class Conductor
 		}
 	}
 
-	private int pause()
+	private int patience()
 	{
 		return tries < PAUSES.length ? PAUSES[tries] : SLOW;
 	}
@@ -439,13 +521,15 @@ class Conductor
 		last = quest != null ? quest : last;
 		heard = true;
 		deaf = false;
-		if (settle > 0 || !there || guiding == Guiding.OWN)
+		if (settle > 0 || !there || guiding == Guiding.OWN || paused)
 		{
+			// While the route is paused Quest Helper is the player's alone: whatever they open there says nothing about the route.
 			return;
 		}
 		if (quest != null && wanted.contains(quest))
 		{
-			paused = false;
+			aside = false;
+			doing = false;
 			closed = false;
 			got = true;
 			stopped = null;
@@ -471,7 +555,13 @@ class Conductor
 		}
 		if (quest == null)
 		{
-			if (wanted.isEmpty())
+			if (aside)
+			{
+				// The player closed the quest that they looked at, or it is finished: nothing is open, and the plan has it again.
+				back();
+				wait = 0;
+			}
+			else if (wanted.isEmpty())
 			{
 				// Nothing to do with where the route is now, such as at something to get. Ask again when a quest comes up.
 				asked = null;
@@ -484,7 +574,7 @@ class Conductor
 			{
 				// It closed in the middle of the quest: by itself for a moment, or by the player's hand. The plan stays on screen, and
 				// tick() asks again after a pause that grows each time.
-				wait = pause();
+				wait = patience();
 			}
 			return;
 		}
@@ -504,7 +594,13 @@ class Conductor
 		}
 		if (!quest.equals(asked))
 		{
-			paused = true;
+			// The player's own hand. A look aside from where the plan stands now; the same quest said again begins nothing new.
+			if (!aside || !quest.equals(chosen))
+			{
+				asideAt = place;
+				doing = false;
+			}
+			aside = true;
 			chosen = quest;
 		}
 	}
@@ -529,11 +625,12 @@ class Conductor
 
 	/**
 	 * Quest Helper's name for the quest that the Switch button goes to: the quest of the plan, when Quest Helper is there, has it, and the
-	 * player lets it guide. Also while the route waits. Null when there is nothing to switch to.
+	 * player lets it guide. Also while the player looks at another quest there. Null when there is nothing to switch to, and while the
+	 * route is paused.
 	 */
 	String toSwitch()
 	{
-		return there && guiding != Guiding.OWN && !wanted.isEmpty() ? wanted.get(0) : null;
+		return there && guiding != Guiding.OWN && !paused && !wanted.isEmpty() ? wanted.get(0) : null;
 	}
 
 	/** Quest Helper closed the quest of the plan by itself because it is finished: nothing to switch to any more, the route moves on. */
@@ -545,11 +642,12 @@ class Conductor
 	/**
 	 * Whether the Switch button should draw the eye: the plan is at a quest and Quest Helper is not known to be on it. It shows another
 	 * quest or none for more than a moment, or it never says what it shows and the player has not opened the quest by their own hand
-	 * yet. Over with a press, and when Quest Helper says that it shows the quest.
+	 * yet. At once while the player looks at another quest there: we know where it stands, and do not switch back by ourselves. Over
+	 * with a press, and when Quest Helper says that it shows the quest.
 	 */
 	boolean flash()
 	{
-		return toSwitch() != null && !shows() && !over() && !wanted.contains(pressed) && (deaf || (heard && off > LOST));
+		return toSwitch() != null && !shows() && !over() && !wanted.contains(pressed) && (deaf || (heard && (aside || off > LOST)));
 	}
 
 	/**
@@ -561,7 +659,7 @@ class Conductor
 		return ready() && !wanted.isEmpty();
 	}
 
-	/** Whether Quest Helper would be asked now if the plan had a quest for it: it is there, the player lets it guide, and the route does not wait. */
+	/** Whether Quest Helper would be asked now if the plan had a quest for it: it is there, the player lets it guide, and the route is not paused. */
 	boolean ready()
 	{
 		return there && guiding != Guiding.OWN && !paused;
@@ -589,12 +687,19 @@ class Conductor
 		return guiding == Guiding.OWN || paused ? null : !there ? NOT_THERE : wanted.isEmpty() ? NO_GUIDE : null;
 	}
 
+	/** The player paused the route, see pause(). With or without Quest Helper. */
 	boolean paused()
 	{
-		return paused && there && guiding != Guiding.OWN;
+		return paused;
 	}
 
-	/** Why the route waits: the quest the player chose. */
+	/** The player looks at another quest in Quest Helper, picked there by their own hand: chosen() says which. The route goes on. */
+	boolean aside()
+	{
+		return aside && there && guiding != Guiding.OWN && !paused;
+	}
+
+	/** The quest that the player looks at, or looked at last. */
 	String chosen()
 	{
 		return chosen;

@@ -84,15 +84,18 @@ class Next
 		List<Shown.Need> needs = new ArrayList<>();
 		boolean stop = helper && !near;
 		Map<String, Guide.Item> items = new LinkedHashMap<>();
+		// Without the materials of what is made already: see Made.
+		Made made = Made.of(t.route, Needs.have(bag));
 		if (stop)
 		{
-			bring(t, n, items);
+			bring(t, n, items, made);
 		}
 		else if (l.step != null)
 		{
-			l.step.items.stream().filter(i -> !i.maybe && !i.here).forEach(i -> items.put(i.name, i));
+			made.items(l).stream().filter(i -> !i.maybe && !i.here).forEach(i -> items.put(i.name, i));
 		}
-		items.values().stream().filter(i -> asked.stream().noneMatch(a -> a.name.equals(i.name))).forEach(i -> needs.add(new Shown.Need(i.name, i.quantity, false, i.ids, bag)));
+		List<Guide.Item> more = items.values().stream().filter(i -> asked.stream().noneMatch(a -> a.names(i))).collect(Collectors.toList());
+		needs.addAll(Shown.Need.list(more, bag, true));
 		String title = l.kind != Line.Kind.STEP || l.title.equals(t.goal().title) ? "" : l.title;
 		// What is in the bank already is taken out, not bought.
 		boolean seen = l.kind == Line.Kind.PICKUP && l.has().length > 0;
@@ -110,7 +113,7 @@ class Next
 	 * What to take along for the stop where the next quest step is, from the line at this index on: the open steps of every quest there
 	 * together. Without what is found or given in a quest, and without what the route itself gets on the way there.
 	 */
-	private static void bring(Tracker t, int from, Map<String, Guide.Item> items)
+	private static void bring(Tracker t, int from, Map<String, Guide.Item> items, Made made)
 	{
 		List<Line> lines = t.route.lines;
 		int first = from;
@@ -128,7 +131,7 @@ class Next
 			Guide.Step s = lines.get(i).step;
 			if (s != null && t.tick(i) == Tracker.Tick.OPEN)
 			{
-				s.items.stream().filter(x -> !x.maybe && !x.here).forEach(x -> items.merge(x.name, x, (a, b) -> a.quantity >= b.quantity ? a : b));
+				made.items(lines.get(i)).stream().filter(x -> !x.maybe && !x.here).forEach(x -> items.merge(x.name, x, Made::merge));
 			}
 		}
 		for (int i = from; i < end; i++)

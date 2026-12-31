@@ -1,342 +1,174 @@
 package com.osrsquestplanner;
 
+import static com.osrsquestplanner.TestData.GSON;
 import static com.osrsquestplanner.TestData.GUIDE;
-import static com.osrsquestplanner.TestData.route;
-import static com.osrsquestplanner.TestData.visit;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
+import java.util.Collections;
 import java.util.stream.Collectors;
 import org.junit.Test;
 
-/**
- * Steps that only gather a known number of a thing: the three goblin mails of Goblin Diplomacy. Each crate ticks when the game says it
- * is searched, in any order; three mails carried, in whatever colour, end the gathering wherever they came from; and nothing else is
- * ever proven by what is carried. Made-up characters only.
- */
+/** Something gathered with a tool: what the line says, what is outlined, the tool in the list, and the route's one line on how. */
 public class GatherTest
 {
-	private static final String QUEST = "Goblin Diplomacy";
-	private static final int MAIN = 2378;
-	/** The crates: north of the generals' hut (our step 3), the west hut (4), up the ladder (5). */
-	private static final int NORTH = 2379;
-	private static final int WEST = 2380;
-	private static final int UP = 2381;
-	private static final int BROWN = 288;
-	private static final int ORANGE = 286;
-	private static final int BLUE = 287;
+	private static final int RAKE = 5341;
+	private static final int LEATHER_GLOVES = 1059;
+	private static final String RAKE_HINT = "Rake a patch that has weeds in it: a patch where something grows, or one that was raked a moment ago, gives none.";
 
-	private final TestData.Game game = new TestData.Game();
-	private final Route route = route(visit(QUEST, "1-8"));
-
-	private int index(int step)
+	private static Route route(String... pickups)
 	{
-		for (int i = 0; i < route.lines.size(); i++)
-		{
-			Line l = route.lines.get(i);
-			if (l.title.equals(QUEST) && l.step != null && l.step.n == step)
-			{
-				return i;
-			}
-		}
-		throw new AssertionError("step " + step);
+		String text = "{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"name\":\"Test\",\"stops\":[{\"n\":1,\"place\":\"Ardougne\",\"at\":[2662,3374,0],\"pickups\":["
+			+ String.join(",", pickups) + "],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1\"}]}]}";
+		return Route.of(RouteFile.parse(GSON, text), GUIDE);
 	}
 
-	/** Two looks: a sign counts when it is there twice in a row. */
-	private static void look(Tracker t, Facts facts)
+	private static Line line(String pickup)
 	{
-		t.catchUp(facts, false, true);
-		t.catchUp(facts, false, true);
+		Line l = route(pickup).lines.get(0);
+		assertEquals(Line.Kind.PICKUP, l.kind);
+		return l;
 	}
 
-	/** The steps of 1 to 8 that are ticked. */
-	private List<Integer> done(Tracker t)
-	{
-		List<Integer> out = new ArrayList<>();
-		for (int n = 1; n <= 8; n++)
-		{
-			if (t.tick(index(n)) == Tracker.Tick.DONE)
-			{
-				out.add(n);
-			}
-		}
-		return out;
-	}
-
-	private void carry(int... idsAndAmounts)
-	{
-		game.bag.clear();
-		for (int i = 0; i < idsAndAmounts.length; i += 2)
-		{
-			game.bag.put(idsAndAmounts[i], idsAndAmounts[i + 1]);
-		}
-	}
-
-	private void number(int value)
-	{
-		game.numbers.put(-MAIN, value);
-		game.started.add("GOBLIN_DIPLOMACY");
-	}
-
-	private String box()
-	{
-		return Gather.counts(route, index(1), index(5) + 1, game).stream().map(Gather.Count::words).collect(Collectors.joining("; "));
-	}
-
+	/** An allotment has no numbers in the wiki copy, and one for each thing that grows in it: the patch to rake is known by its menu. */
 	@Test
-	public void eachCrateTicksWhenItsMailIsTakenInAnyOrder()
+	public void anAllotmentIsKnownByItsMenu()
 	{
-		int[][] orders = {{NORTH, WEST, UP}, {NORTH, UP, WEST}, {WEST, NORTH, UP}, {WEST, UP, NORTH}, {UP, NORTH, WEST}, {UP, WEST, NORTH}};
-		for (int[] order : orders)
-		{
-			game.numbers.clear();
-			Tracker t = new Tracker(route);
-			carry();
-			look(t, game);
-			assertEquals(Arrays.asList(), done(t));
-			List<Integer> want = new ArrayList<>();
-			want.add(1);
-			for (int k = 0; k < 3; k++)
-			{
-				game.numbers.put(-order[k], 1);
-				carry(BROWN, k + 1);
-				assertEquals("one look is not enough", 0, t.catchUp(game, false, true).ticked);
-				t.catchUp(game, false, true);
-				want.add(order[k] == NORTH ? 3 : order[k] == WEST ? 4 : 5);
-				if (k == 2)
-				{
-					want.add(2);
-				}
-				assertEquals(Arrays.toString(order) + " after crate " + (k + 1), want.stream().sorted().collect(Collectors.toList()), done(t));
-				assertEquals("Goblin mail: " + (k + 1) + " of 3", box());
-			}
-			assertEquals("dyeing and the generals are not behind", Tracker.Tick.OPEN, t.tick(index(6)));
-		}
-	}
-
-	@Test
-	public void aMailDyedInBetweenStillCounts()
-	{
-		Tracker t = new Tracker(route);
-		game.numbers.put(-UP, 1);
-		game.numbers.put(-WEST, 1);
-		carry(BROWN, 2);
-		look(t, game);
-		assertEquals(Arrays.asList(1, 4, 5), done(t));
-		carry(BROWN, 1, BLUE, 1);
-		look(t, game);
-		assertEquals(Arrays.asList(1, 4, 5), done(t));
-		assertEquals("Goblin mail: 2 of 3", box());
-		game.numbers.put(-NORTH, 1);
-		carry(BROWN, 2, BLUE, 1);
-		look(t, game);
-		assertEquals(Arrays.asList(1, 2, 3, 4, 5), done(t));
-		assertEquals("Goblin mail: 3 of 3", box());
-	}
-
-	@Test
-	public void mailsBroughtAlongCountInEveryFormAndTheCratesNeedNoVisit()
-	{
-		Tracker t = new Tracker(route);
-		carry(BROWN, 2);
-		look(t, game);
-		assertEquals("two are not three", Arrays.asList(), done(t));
-		carry(BROWN, 1, ORANGE, 1, BLUE, 1);
-		assertEquals("one look is not enough", 0, t.catchUp(game, false, true).ticked);
-		t.catchUp(game, false, true);
-		assertEquals("no crate was searched: the mails are there all the same", Arrays.asList(1, 2, 3, 4, 5), done(t));
-		assertEquals("Goblin mail: 3 of 3", box());
-		// Worn counts like carried for Facts.carried; nothing about dyeing or the generals follows.
-		assertFalse(QuestProgress.stepProven(route.lines.get(index(6)), game));
-		assertFalse(QuestProgress.stepProven(route.lines.get(index(7)), game));
-	}
-
-	@Test
-	public void onlyAsManyOfEachColourCountAsTheQuestWants()
-	{
-		Tracker t = new Tracker(route);
-		// The quest wants one orange, one blue and one brown: a second orange one is of no use, and it cannot be dyed back.
-		carry(ORANGE, 3);
-		look(t, game);
-		assertEquals(Arrays.asList(), done(t));
-		assertEquals("Goblin mail: 1 of 3", box());
-		carry(ORANGE, 2, BLUE, 2);
-		look(t, game);
-		assertEquals(Arrays.asList(), done(t));
-		assertEquals("Goblin mail: 2 of 3", box());
-		carry(ORANGE, 2, BLUE, 2, BROWN, 1);
-		look(t, game);
-		assertEquals(Arrays.asList(1, 2, 3, 4, 5), done(t));
-	}
-
-	@Test
-	public void aMailDroppedLaterOpensNothingAgainButTheBoxSaysItIsMissing()
-	{
-		Tracker t = new Tracker(route);
-		for (int crate : new int[]{NORTH, WEST, UP})
-		{
-			game.numbers.put(-crate, 1);
-		}
-		carry(BROWN, 3);
-		look(t, game);
-		assertEquals(Arrays.asList(1, 2, 3, 4, 5), done(t));
-		carry(BROWN, 2);
-		look(t, game);
-		look(t, game);
-		assertEquals("the crates are searched: that does not change", Arrays.asList(1, 2, 3, 4, 5), done(t));
-		assertEquals("Goblin mail: 2 of 3", box());
-		// The same for mails that were brought along: what was ticked on the game's word stays.
-		game.numbers.clear();
-		Tracker other = new Tracker(route);
-		carry(BROWN, 3);
-		look(other, game);
-		assertEquals(Arrays.asList(1, 2, 3, 4, 5), done(other));
-		carry(BROWN, 2);
-		look(other, game);
-		look(other, game);
-		assertEquals(Arrays.asList(1, 2, 3, 4, 5), done(other));
-		assertEquals("Goblin mail: 2 of 3", box());
-	}
-
-	@Test
-	public void inTheBankTheyAreNotGatheredYetButNeedNoSearch()
-	{
-		Tracker t = new Tracker(route);
-		game.bank = new HashMap<>();
-		game.bank.put(BROWN, 2);
-		game.bank.put(BLUE, 1);
-		carry();
-		look(t, game);
-		assertEquals("not with the player: nothing is ticked", Arrays.asList(), done(t));
-		assertEquals("Goblin mail: 0 of 3 with you, the rest is in your bank. Take it out: no need to get it again.", box());
-		game.bank.put(BROWN, 1);
-		game.bank.remove(BLUE);
-		carry(BROWN, 1);
-		assertEquals("Goblin mail: 1 of 3 with you, 1 more in your bank", box());
-		// Taken out: now they are gathered.
-		game.bank.clear();
-		carry(BROWN, 2, BLUE, 1);
-		look(t, game);
-		assertEquals(Arrays.asList(1, 2, 3, 4, 5), done(t));
-		// A bank that was never opened says nothing.
-		game.bank = null;
-		carry(BROWN, 1);
-		assertEquals("Goblin mail: 1 of 3", box());
-	}
-
-	@Test
-	public void signingInAgainHalfwayKeepsWhatWasTickedAndTicksNothingMore()
-	{
-		Tracker t = new Tracker(route);
-		game.numbers.put(-UP, 1);
-		game.numbers.put(-NORTH, 1);
-		carry(BROWN, 1, ORANGE, 1);
-		look(t, game);
-		assertEquals(Arrays.asList(1, 3, 5), done(t));
-		// The client is closed and opened again: the place is read back, and for a moment the game shows an empty inventory.
-		Tracker again = new Tracker(route);
-		assertTrue(again.restore(t.save()));
-		again.lookAfresh();
-		carry();
-		again.catchUp(game, true, true);
-		again.catchUp(game, true, true);
-		assertEquals(Arrays.asList(1, 3, 5), done(again));
-		carry(BROWN, 1, ORANGE, 1);
-		look(again, game);
-		assertEquals(Arrays.asList(1, 3, 5), done(again));
-		// A route loaded afresh, with nothing kept: the game's own numbers tick the two crates again, and the count is as it is.
-		Tracker fresh = new Tracker(route);
-		fresh.catchUp(game, true, true);
-		fresh.catchUp(game, true, true);
-		assertEquals(Arrays.asList(1, 3, 5), done(fresh));
-		assertEquals("Goblin mail: 2 of 3", box());
-		game.numbers.put(-WEST, 1);
-		carry(BROWN, 2, ORANGE, 1);
-		look(fresh, game);
-		assertEquals(Arrays.asList(1, 2, 3, 4, 5), done(fresh));
-	}
-
-	@Test
-	public void onceAMailIsHandedInTheCountIsAboutWhatIsStillWanted()
-	{
-		// The generals have the orange mail: a blue and a brown one are still wanted. An orange one left over is nothing.
-		number(4);
-		Tracker t = new Tracker(route);
-		carry(BROWN, 1, ORANGE, 1);
-		look(t, game);
-		assertEquals("the generals were shown the first mail, the crates are another matter", Arrays.asList(1, 7), done(t));
-		assertEquals("Goblin mail: 1 of 2", box());
-		carry(BROWN, 1, BLUE, 1);
-		look(t, game);
-		assertEquals(Arrays.asList(1, 2, 3, 4, 5, 7), done(t));
-		assertEquals("Goblin mail: 2 of 2", box());
-		// Only the brown one is left to show.
-		number(5);
-		Tracker last = new Tracker(route);
-		carry(BLUE, 2);
-		look(last, game);
-		assertEquals(Arrays.asList(1, 6, 7), done(last));
-		assertEquals("Goblin mail: 0 of 1", box());
-		carry(BROWN, 1);
-		look(last, game);
-		assertEquals(Arrays.asList(1, 2, 3, 4, 5, 6, 7), done(last));
-		// The quest is done with them: three mails in the pack say nothing any more, and the box is silent.
-		number(6);
-		carry(BROWN, 3);
-		assertFalse(Gather.done(GUIDE.quest(QUEST).step(3), game));
-		assertEquals("", box());
-	}
-
-	@Test
-	public void nothingElseIsEverProvenByWhatIsCarried()
-	{
-		// Each such step is written down by hand, with the numbers during which nothing of the thing is handed in.
-		for (Guide.Quest q : GUIDE.quests())
-		{
-			for (Guide.Step s : q.all())
-			{
-				if (!Gather.tells(s))
-				{
-					continue;
-				}
-				assertEquals(q.name + " step " + s.n, QUEST, q.name);
-				assertTrue("only the gathering", s.n >= 1 && s.n <= 5);
-				for (Guide.Gathered g : s.gather)
-				{
-					assertFalse(q.name + " step " + s.n + ": a count needs the numbers during which it holds", g.when.isEmpty());
-				}
-			}
-		}
-		// A step without such an entry: carrying everything it names proves nothing.
-		Guide.Step dye = GUIDE.quest(QUEST).step(6);
-		carry(BROWN, 3, 1769, 1, 1767, 1);
-		assertFalse(Gather.done(dye, game));
-		assertFalse(QuestProgress.shown(GUIDE.quest(QUEST), dye, game));
-	}
-
-	@Test
-	public void theBoxCountsThemForTheStepAndForTheWholePartWhileQuestHelperLeads()
-	{
-		carry(BROWN, 1, BLUE, 1);
-		Tracker t = new Tracker(route);
+		String allotment = "{\"item\":\"Weeds\",\"quantity\":3,\"how\":\"gather\",\"from\":\"Allotment patch\",\"at\":[2667,3375,0],\"tools\":[\"Rake\"],\"hint\":\"" + RAKE_HINT + "\"}";
+		Line l = line(allotment);
+		assertEquals("Rake the patch for 3 Weeds. You need the Rake.", l.text);
+		assertTrue(l.says);
+		assertNotNull("something to outline, also without a number", l.seller);
+		assertEquals(0, l.seller.objects.length);
+		assertEquals(0, l.seller.npcs.length);
+		assertEquals("Rake", l.seller.works);
+		assertEquals("Rake", l.seller.option);
+		assertTrue(l.spot.same(new Spot(2667, 3375, 0)));
+		assertEquals(1, l.uses.size());
+		assertArrayEquals(new int[]{RAKE}, l.uses.get(0).ids);
+		// Only a patch that can be raked right now.
+		assertTrue(Scene.offers(new String[]{null, "Rake", "Inspect", "Guide"}, "Rake"));
+		assertFalse("something grows there", Scene.offers(new String[]{"Harvest", "Inspect", "Guide"}, "Rake"));
+		assertFalse(Scene.offers(null, "Rake"));
+		assertFalse(Scene.offers(new String[]{"Rake"}, null));
+		// The route's line on how, once, under the step; and the rake in the list.
+		Tracker t = new Tracker(route(allotment));
 		Bag bag = new Bag();
-		bag.carried(new HashMap<>(game.bag));
+		bag.bank(Collections.singletonMap(RAKE, 1));
 		Shown s = Shown.of(t, bag, null);
-		// The step itself (heading to the village is for the crates), and the part from its first to its last line.
-		s.gathered = Gather.counts(route, t.position(), t.position() + 1, game);
-		assertTrue(TestData.box(s, false), TestData.box(s, false).contains("\nGoblin mail: 2 of 3\n"));
-		assertEquals("each thing once for the whole part", 1, Gather.counts(route, route.startOfRun(t.position()), route.endOfRun(t.position()), game).size());
-		assertEquals("no step of this line gathers", 0, Gather.counts(route, index(6), index(8) + 1, game).size());
-		Shown other = Shown.of(t, bag, null);
-		other.gathered = Gather.counts(route, t.position(), t.position() + 1, game);
-		assertTrue(s.same(other));
-		carry(BROWN, 2, BLUE, 1);
-		other.gathered = Gather.counts(route, t.position(), t.position() + 1, game);
-		assertFalse("a mail more is something to draw again", s.same(other));
+		assertEquals(RAKE_HINT, s.hint());
+		assertEquals(Arrays.asList("3 Weeds", "Rake (tool)"), s.needs.stream().map(Shown.Need::label).collect(Collectors.toList()));
+		assertEquals(Bag.Have.BANK, s.needs.get(1).have);
+		t.jump(1);
+		assertNull("not at the step after it", Shown.of(t, bag, null).hint());
+		assertNull("an empty line is none", line("{\"item\":\"Weeds\",\"how\":\"gather\",\"from\":\"Allotment patch\",\"hint\":\"  \"}").hint);
+		// A patch with numbers: those with weeds, and by its menu as well. The raked one is left out.
+		l = line("{\"item\":\"Weeds\",\"how\":\"gather\",\"from\":\"Weedy patch\",\"tools\":[\"Rake\"]}");
+		assertArrayEquals(new int[]{15063, 15064, 15065}, l.seller.objects);
+		assertEquals("Rake", l.seller.works);
+		assertNull("the plugin's own list is not changed for it", GUIDE.thing("Weedy patch").works);
+		for (String patch : new String[]{"Herbs (Miscellania)", "Flax (Miscellania)", "Weedy patch"})
+		{
+			assertEquals(patch, "Rake", GUIDE.thing(patch).option);
+			assertEquals(patch, 3, GUIDE.thing(patch).objects.length);
+		}
+	}
+
+	@Test
+	public void aToolThatMustBeWornSaysWear()
+	{
+		String nettles = "{\"item\":\"Nettles\",\"quantity\":2,\"how\":\"gather\",\"from\":\"Nettles (scenery)\",\"tools\":[\"Gloves\"],\"worn\":true,\"hint\":\"Wear the gloves: without them you get no nettles and are stung.\"}";
+		Line l = line(nettles);
+		assertEquals("Pick 2 Nettles. Wear the Gloves.", l.text);
+		assertTrue(l.uses.get(0).tool && l.uses.get(0).worn);
+		assertTrue("any gloves are gloves", Arrays.stream(l.uses.get(0).ids).anyMatch(i -> i == LEATHER_GLOVES) && l.uses.get(0).ids.length > 5);
+		assertTrue(l.seller.objects.length > 0);
+		assertEquals("the same nettles under the other name of the item data", l.seller.objects.length, line(nettles.replace("Nettles (scenery)", "Nettles (for Nettles)")).seller.objects.length);
+		Tracker t = new Tracker(route(nettles));
+		Bag bag = new Bag();
+		Shown s = Shown.of(t, bag, null);
+		assertEquals(Arrays.asList("2 Nettles", "Gloves (wear)"), s.needs.stream().map(Shown.Need::label).collect(Collectors.toList()));
+		assertEquals(Bag.Have.MISSING, s.needs.get(1).have);
+		assertFalse(s.needs.get(1).wear);
+		// In the bag is not enough.
+		bag.carried(Collections.singletonMap(LEATHER_GLOVES, 1));
+		Shown.Need gloves = Shown.of(t, bag, null).needs.get(1);
+		assertTrue(gloves.wear);
+		assertEquals("put it on", gloves.state(true));
+		assertEquals("not the colour of something that is ready", Bag.Have.NOTED, gloves.look());
+		assertFalse("the box is drawn again when they are put on", Shown.of(t, bag, null).same(s));
+		bag.carried(Collections.emptyMap());
+		bag.worn(Collections.singletonMap(LEATHER_GLOVES, 1));
+		gloves = Shown.of(t, bag, null).needs.get(1);
+		assertFalse(gloves.wear);
+		assertEquals("wearing", gloves.state(true));
+		assertEquals(Bag.Have.CARRIED, gloves.look());
+		// A tool that is only carried is not asked to be worn.
+		assertFalse(line("{\"item\":\"Oak logs\",\"how\":\"gather\",\"from\":\"Oak tree\",\"tools\":[\"Axe\"]}").uses.get(0).worn);
+	}
+
+	@Test
+	public void fishingMiningAndShearingSayWhatWith()
+	{
+		Line l = line("{\"item\":\"Raw salmon\",\"quantity\":3,\"how\":\"gather\",\"from\":\"Rod Fishing spot (lure, bait)\",\"at\":[3239,3241,0],\"tools\":[\"Fly fishing rod\"],\"uses\":[{\"item\":\"Feather\",\"quantity\":3}],\"needs\":[\"30 Fishing\"]}");
+		assertEquals("Fish 3 Raw salmon with the Fly fishing rod and the Feather. Needs 30 Fishing.", l.text);
+		assertTrue(l.says);
+		assertTrue("the spot is outlined: a fishing spot is a person to the game", l.seller.npcs.length > 5 && l.seller.objects.length == 0);
+		assertNull("it has a menu option for each way to fish, so none is named", l.seller.option);
+		assertEquals(Arrays.asList("Fly fishing rod", "Feather"), l.uses.stream().map(u -> u.name).collect(Collectors.toList()));
+		assertEquals("the bait for all three", 3, l.uses.get(1).quantity);
+		assertFalse(l.uses.get(1).tool);
+		Tracker t = new Tracker(route("{\"item\":\"Raw salmon\",\"quantity\":3,\"how\":\"gather\",\"from\":\"Rod Fishing spot (lure, bait)\",\"tools\":[\"Fly fishing rod\"],\"uses\":[{\"item\":\"Feather\",\"quantity\":3}]}"));
+		assertEquals(Arrays.asList("3 Raw salmon", "Fly fishing rod (tool)", "3 Feather"), Shown.of(t, new Bag(), null).needs.stream().map(Shown.Need::label).collect(Collectors.toList()));
+		assertEquals("Fish Raw shrimps with the Small fishing net.", line("{\"item\":\"Raw shrimps\",\"how\":\"gather\",\"from\":\"Fishing spot (small net, bait)\",\"tools\":[\"Small fishing net\"]}").text);
+		// A route from before the tools were known keeps its words, and the spot is outlined all the same.
+		l = line("{\"item\":\"Raw salmon\",\"how\":\"gather\",\"from\":\"Rod Fishing spot (lure, bait)\",\"at\":[3239,3241,0]}");
+		assertEquals("Get Raw salmon from Rod Fishing spot (lure, bait).", l.text);
+		assertFalse(l.says);
+		assertTrue(l.seller.npcs.length > 5);
+		assertTrue(l.uses.isEmpty());
+		// Sheep.
+		l = line("{\"item\":\"Wool\",\"quantity\":2,\"how\":\"gather\",\"from\":\"Sheep\",\"tools\":[\"Shears\"]}");
+		assertEquals("Shear the Sheep for 2 Wool with the Shears.", l.text);
+		assertTrue(l.seller.npcs.length > 5);
+		assertEquals("Get 2 Wool from Sheep.", line("{\"item\":\"Wool\",\"quantity\":2,\"how\":\"gather\",\"from\":\"Sheep\"}").text);
+		// Rune essence: the rocks, under the name of the rock and under that of the mine in an older route.
+		l = line("{\"item\":\"Rune essence\",\"quantity\":25,\"how\":\"gather\",\"from\":\"Rune Essence (rock)\",\"tools\":[\"Pickaxe\"]}");
+		assertEquals("Mine 25 Rune essence. You need the Pickaxe.", l.text);
+		assertTrue("any pickaxe is a pickaxe", l.uses.get(0).ids.length > 5 && Arrays.stream(l.uses.get(0).ids).anyMatch(i -> i == 1265));
+		assertArrayEquals(new int[]{34773}, l.seller.objects);
+		l = line("{\"item\":\"Pure essence\",\"quantity\":20,\"how\":\"gather\",\"from\":\"Rune essence mine\"}");
+		assertEquals("Mine 20 Pure essence.", l.text);
+		assertArrayEquals(new int[]{34773}, l.seller.objects);
+		// The pickaxe that the route would buy for it: any pickaxe serves, so one in the bank is taken out and none is bought.
+		Route r = route("{\"item\":\"Bronze pickaxe\",\"stock\":1,\"how\":\"shop\",\"from\":\"Bob's Brilliant Axes.\"}",
+			"{\"item\":\"Rune essence\",\"quantity\":25,\"how\":\"gather\",\"from\":\"Rune Essence (rock)\",\"tools\":[\"Pickaxe\"]}", "{\"item\":\"Rake\",\"stock\":1,\"how\":\"shop\"}",
+			"{\"item\":\"Weeds\",\"how\":\"gather\",\"from\":\"Weedy patch\",\"tools\":[\"Rake\"]}");
+		Line buy = r.lines.get(0);
+		assertTrue("a rune pickaxe serves as well", Arrays.stream(buy.has()).anyMatch(i -> i == 1275) && Arrays.stream(buy.has()).anyMatch(i -> i == 1265));
+		Bag bag = new Bag();
+		assertEquals(1, buy.toGet(bag.owned(buy.has()), bag.carried(buy.has())));
+		bag.bank(Collections.singletonMap(1275, 1));
+		assertEquals("nothing to buy", 0, buy.toGet(bag.owned(buy.has()), bag.carried(buy.has())));
+		Tracker dig = new Tracker(r);
+		dig.jump(1);
+		Shown.Need pick = Shown.of(dig, bag, null).needs.get(1);
+		assertEquals("Pickaxe (tool)", pick.label());
+		assertEquals("the one in the bank is to take out, not missing", Bag.Have.BANK, pick.have);
+		assertArrayEquals("a rake is a rake: nothing else serves", new int[]{5341}, r.lines.get(2).has());
+		bag.bank(Collections.singletonMap(5341, 1));
+		assertEquals(0, r.lines.get(2).toGet(bag.owned(r.lines.get(2).has()), bag.carried(r.lines.get(2).has())));
+		dig.jump(3);
+		assertEquals(Bag.Have.BANK, Shown.of(dig, bag, null).needs.get(1).have);
+		// A tool with a name of its own is that item, and a name nobody knows has no numbers.
+		assertArrayEquals(new int[]{311}, GUIDE.toolIds("Harpoon"));
+		assertArrayEquals(new int[]{RAKE}, GUIDE.toolIds("Rake"));
+		assertEquals(0, GUIDE.toolIds("Thing of nobody").length);
+		assertEquals(0, GUIDE.toolIds(null).length);
 	}
 }

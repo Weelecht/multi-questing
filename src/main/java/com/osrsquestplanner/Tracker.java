@@ -721,6 +721,7 @@ class Tracker
 		inBank.clear();
 		idle.clear();
 		boolean far = farFromBanks(facts);
+		Made made = made(facts);
 		for (int i = 0; i < ticks.length; i++)
 		{
 			Line l = route.lines.get(i);
@@ -731,7 +732,8 @@ class Tracker
 			// In the bank is not enough: then the line stays, and says to take it out.
 			// Nor is it asked for when the route passes a bank before it is used: it is taken out there.
 			// With no bank within reach it cannot be taken out now, and it is not bought again either: the look ahead keeps saying it.
-			if (l.got(facts) || (banked && (far || !neededBeforeBank(i))) || (guided && l.inQuest) || (l.kind == Line.Kind.STEP && stepProven(l, facts)))
+			// Nor a step whose product is there already, or what was to get for it: see Made.
+			if (l.got(facts) || (banked && (far || !neededBeforeBank(i))) || (guided && l.inQuest) || (l.kind == Line.Kind.STEP && stepProven(l, facts)) || made.proven(l) || made.needless(l))
 			{
 				spare.set(i);
 			}
@@ -1086,14 +1088,16 @@ class Tracker
 			case TRAVEL:
 				return near(l, facts.here()) || stepsProven(l.stop, facts) || wentOn(l, facts);
 			case PICKUP:
-				return l.stock > 0 ? l.got(facts) : l.has().length > 0 && facts.carried(l.has()) >= l.quantity;
+				// Also when it went into something that is made already: see Made.
+				return (l.stock > 0 ? l.got(facts) : l.has().length > 0 && facts.carried(l.has()) >= l.quantity) || made(facts).needless(l);
 			case TRAIN:
 				return l.level > 0 && facts.level(l.skill) >= l.level;
 			case BANK:
 				// Everything that the bank has for the lines up to the next visit is with the player: see Needs.
 				return Needs.of(this, Needs.have(facts), route.lines.indexOf(l), null).done();
 			default:
-				return stepProven(l, facts) || tripOver(l);
+				// A step that makes something is behind the player when the thing is there. That proves this step alone.
+				return stepProven(l, facts) || tripOver(l) || made(facts).proven(l);
 		}
 	}
 
@@ -1112,6 +1116,11 @@ class Tracker
 			}
 		}
 		return true;
+	}
+
+	private Made made(Facts facts)
+	{
+		return Made.of(route, Needs.have(facts));
 	}
 
 	private static boolean stepProven(Line l, Facts facts)
@@ -1154,6 +1163,7 @@ class Tracker
 	private boolean stepsProven(int stop, Facts facts)
 	{
 		boolean any = false;
+		Made made = made(facts);
 		for (int i = route.firstLine(stop); i < route.endLine(stop); i++)
 		{
 			Line l = route.lines.get(i);
@@ -1161,7 +1171,7 @@ class Tracker
 			{
 				continue;
 			}
-			if (l.kind == Line.Kind.TRAIN || (ticks[i] == Tick.OPEN && !(l.kind == Line.Kind.PICKUP ? l.got(facts) : l.kind == Line.Kind.BANK ? proven(l, facts) : stepProven(l, facts))))
+			if (l.kind == Line.Kind.TRAIN || (ticks[i] == Tick.OPEN && !(l.kind == Line.Kind.PICKUP ? l.got(facts) || made.needless(l) : l.kind == Line.Kind.BANK ? proven(l, facts) : stepProven(l, facts) || made.proven(l))))
 			{
 				return false;
 			}

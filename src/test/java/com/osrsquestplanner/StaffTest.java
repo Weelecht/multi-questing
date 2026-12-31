@@ -4,7 +4,6 @@ import static com.osrsquestplanner.TestData.GSON;
 import static com.osrsquestplanner.TestData.GUIDE;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -82,8 +81,8 @@ public class StaffTest
 		assertTrue(banked.text, !banked.missing && banked.text.startsWith("Take your dramen or lunar staff from the bank"));
 		assertNull("in the bag is enough until the ride", said(2, Line.Kind.STEP, with(Staff.DRAMEN, false)));
 		assertNull(said(2, Line.Kind.STEP, with(Staff.LUNAR, false)));
-		TestData.Game half = with(9091, false);
-		assertNotNull("the half-made lunar staff opens nothing", said(2, Line.Kind.STEP, half));
+		// Part-made at the altars of Lunar Diplomacy it still works like a dramen staff (wiki: Lunar staff - pt1).
+		assertNull("the part-made lunar staff is a staff", said(2, Line.Kind.STEP, with(Staff.PARTS[0], false)));
 	}
 
 	@Test
@@ -137,6 +136,13 @@ public class StaffTest
 		assertEquals(Staff.State.BANK, Staff.state(game));
 		assertEquals(Staff.State.CARRIED, Staff.state(with(Staff.DRAMEN, false)));
 		assertEquals(Staff.State.WORN, Staff.state(with(Staff.LUNAR, true)));
+		// Part-made at the altars of Lunar Diplomacy it still works (wiki: Lunar staff - pt1).
+		for (int part : Staff.PARTS)
+		{
+			assertEquals(Staff.State.WORN, Staff.state(with(part, true)));
+			assertEquals(Staff.State.CARRIED, Staff.door(with(part, false)));
+		}
+		assertEquals(5, Staff.IDS.length);
 		Bag bag = new Bag();
 		bag.worn(java.util.Collections.singletonMap(Staff.DRAMEN, 1));
 		assertEquals(1, bag.worn(Staff.IDS));

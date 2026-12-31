@@ -42,6 +42,10 @@ final class ItemLines
 		{
 			out.add(new Needs.Say(take + ".", Needs.Tone.TAKE));
 		}
+		if (room.onceWords() != null)
+		{
+			out.add(new Needs.Say(room.onceWords(), Needs.Tone.QUIET));
+		}
 		if (room.split() != null)
 		{
 			out.add(new Needs.Say(room.split(), Needs.Tone.LATE));

@@ -481,7 +481,8 @@ public class PlannerRoutePlugin extends Plugin
 
 	private String nothingToSwitch()
 	{
-		return !questHelper.there() ? "Quest Helper is not installed or is switched off." : config.guiding() == PlannerRouteConfig.Guiding.OWN ? "Quest Helper is not asked: our own steps are chosen in the settings." : "Nothing to switch to: this step is no quest in Quest Helper.";
+		return !questHelper.there() ? "Quest Helper is not installed or is switched off." : config.guiding() == PlannerRouteConfig.Guiding.OWN ? "Quest Helper is not asked: our own steps are chosen in the settings."
+			: conductor.paused() ? "The route is paused. Go on with the route first, in the side panel." : "Nothing to switch to: this step is no quest in Quest Helper.";
 	}
 
 	/**
@@ -510,7 +511,7 @@ public class PlannerRoutePlugin extends Plugin
 		String theirs = !conductor.heard() ? "Quest Helper has not said what it shows" : conductor.selected() == null ? "Quest Helper shows no quest" : "Quest Helper shows " + conductor.selected();
 		return "Now: " + (!questHelper.there() ? "Quest Helper is not installed or is switched off"
 			: config.guiding() == PlannerRouteConfig.Guiding.OWN ? "our own steps are chosen in the settings; " + theirs
-			: (tracker == null ? "no route is loaded" : wants == null ? "the plan is at no quest of Quest Helper" : "the plan wants " + wants) + "; " + theirs + (conductor.paused() ? "; the route waits because the player chose " + conductor.chosen() : "")) + ".";
+			: (tracker == null ? "no route is loaded" : conductor.paused() ? "the route is paused by the player" : wants == null ? "the plan is at no quest of Quest Helper" : "the plan wants " + wants) + "; " + theirs + (conductor.aside() ? ", picked by the player" : "")) + ".";
 	}
 
 	/** One line about the last request to Quest Helper, for the Switch button in the side panel. Any thread. */
@@ -637,9 +638,20 @@ public class PlannerRoutePlugin extends Plugin
 			next();
 		}
 
-		void goOn()
+		/** "Pause the route" and "Go on with the route": the one button for doing something else for a while. */
+		void pause()
 		{
-			change(t -> conductor.resume(), "Go on");
+			change(t ->
+			{
+				if (conductor.paused())
+				{
+					conductor.resume();
+				}
+				else
+				{
+					conductor.pause();
+				}
+			}, "Pause the route, or go on with it");
 		}
 
 		void switchQuest()
@@ -706,11 +718,12 @@ public class PlannerRoutePlugin extends Plugin
 	{
 		change(t ->
 		{
-			if (conductor.paused())
-			{
-				conductor.resume();
-			}
-			if (lead.helper && !looking(t.current()))
+			// The player goes on with the route: a quest that they looked at in Quest Helper in between does not hold it up.
+			conductor.follow();
+			// While the route is paused the box is about the whole part of the quest as well, see Shown.of: so is the button.
+			Line l = t.current();
+			boolean whole = lead.helper || (lead.paused && l != null && !l.helpers.isEmpty() && (l.kind != Line.Kind.STEP || l.step != null));
+			if (whole && !looking(l))
 			{
 				t.finishRun();
 			}
@@ -825,6 +838,11 @@ public class PlannerRoutePlugin extends Plugin
 		}
 		tracker = t;
 		routeText = text;
+		if (conductor.paused())
+		{
+			// A route that was just brought in is one to follow.
+			conductor.resume();
+		}
 		questStates.clear();
 		lookAgain(true);
 		placeMe = true;
@@ -1065,16 +1083,45 @@ public class PlannerRoutePlugin extends Plugin
 		}
 	}
 
+	/** The quest that the player looks at in Quest Helper by their own hand, and the game's number for it when they picked it. */
+	private String lookedAt;
+	private int lookedNumber;
+
+	/** The game's own number for the progress of one of Quest Helper's quests; 0 where it has none that we know. */
+	private int number(String helper, GameFacts facts)
+	{
+		return QuestProgress.number(guide.questOfHelper(helper), facts);
+	}
+
+	/**
+	 * The words of the step that Quest Helper shows while it leads. Not while the player looks at another quest there: those words are
+	 * about that quest, and the plan must not take them for its own.
+	 */
+	private String theirWords()
+	{
+		return lead.helper && lead.chosen == null ? questHelper.step() : null;
+	}
+
 	/** Tell Quest Helper which quest is next, if the player lets us. */
 	private Shown.Lead conduct(GameFacts facts)
 	{
 		Shown.Lead before = lead;
 		conductor.setup(config.guiding().rule, questHelper.there());
+		// A quest that the player picked in Quest Helper by their own hand stays while the plan stands at the same part, see
+		// Conductor.stands. Past that only when they are doing that quest: its number has changed since they picked it.
+		Line part = tracker.part();
+		conductor.stands(part != null ? part : tracker.current(), fighting, lookedAt != null && number(lookedAt, facts) != lookedNumber);
 		for (Optional<String> said = questHelper.next(); said != null; said = questHelper.next())
 		{
 			log.debug("Quest Helper shows {}", said.map(q -> "the quest " + q).orElse("no quest"));
 			asks.heard(said.orElse(null), now());
 			conductor.answered(said.orElse(null), isFinished(conductor.selected(), facts));
+		}
+		String looks = conductor.aside() ? conductor.chosen() : null;
+		if (looks == null ? lookedAt != null : !looks.equals(lookedAt))
+		{
+			lookedAt = looks;
+			lookedNumber = looks == null ? 0 : number(looks, facts);
 		}
 		String ask = conductor.tick(wanted(facts), tracker.part(), config.helperPage() && !fighting);
 		if (ask != null)
@@ -1176,16 +1223,20 @@ public class PlannerRoutePlugin extends Plugin
 		// The diary is in Quest Helper all the same, which is worth a word in the box.
 		String also = own && line.diary && !line.helpers.isEmpty() && conductor.ready() ? line.helpers.get(0) : null;
 		// Our own steps as the fallback: only worth a word at a step of a quest.
-		return new Shown.Lead(conductor.guides() && !own, own ? also : conductor.quest(), conductor.shows(), own ? null : conductor.toOpen(), conductor.paused(), conductor.chosen(),
+		return new Shown.Lead(conductor.guides() && !own, own ? also : conductor.quest(), conductor.shows(), own ? null : conductor.toOpen(), conductor.paused(), conductor.aside() ? conductor.chosen() : null,
 			probablyOver, line != null && line.step != null ? conductor.fallback() : null);
 	}
 
 	/** For the log: who leads now, and whether this part seems to be over. */
 	private void tell(Shown.Lead before, Shown.Lead now)
 	{
-		if (now.paused && !before.paused)
+		if (now.paused != before.paused)
 		{
-			log.debug("The route waits: the player chose {} in Quest Helper", now.chosen);
+			log.debug(now.paused ? "The route is paused by the player: Quest Helper is left alone" : "The route goes on");
+		}
+		else if (now.chosen != null && !now.chosen.equals(before.chosen))
+		{
+			log.debug("The player looks at {} in Quest Helper. It stays; the route goes on", now.chosen);
 		}
 		else if (now.open != null && !now.open.equals(before.open))
 		{
@@ -1208,7 +1259,7 @@ public class PlannerRoutePlugin extends Plugin
 	/** For the log: the step that Quest Helper shows, and what our quest steps make of it. */
 	private void tellStep()
 	{
-		String words = lead.helper ? questHelper.step() : null;
+		String words = theirWords();
 		if (words == null || words.equals(saidStep))
 		{
 			return;
@@ -1469,7 +1520,7 @@ public class PlannerRoutePlugin extends Plugin
 		GameFacts facts = new GameFacts(client, bag, export);
 		Tracker.Look look = inStep(facts);
 		before = tracker.position();
-		String theirWords = lead.helper ? questHelper.step() : null;
+		String theirWords = theirWords();
 		StepWatch.Place theirs = watch.place(tracker.route, tracker.position(), theirWords);
 		String saw = lead.paused ? null : watch(facts, theirWords);
 		tracker.guided(questHelper.there() && config.guiding() != PlannerRouteConfig.Guiding.OWN);
@@ -1495,7 +1546,7 @@ public class PlannerRoutePlugin extends Plugin
 		}
 		if (!moved)
 		{
-			sign = watch.tick(tracker.route, tracker.position(), lead.helper ? questHelper.step() : null);
+			sign = watch.tick(tracker.route, tracker.position(), theirWords());
 			moved = config.advance() && sign == StepWatch.Sign.SURE && tracker.passRun();
 			why = "Quest Helper went on to a later step";
 		}
@@ -1808,7 +1859,7 @@ public class PlannerRoutePlugin extends Plugin
 	{
 		Line line = tracker.current();
 		boolean in = client.getGameState() == GameState.LOGGED_IN;
-		// Something to buy or pick up comes before the step it is for. Not while the route waits: then nothing of ours shows.
+		// Something to buy or pick up comes before the step it is for. Not while the route is paused: then nothing of ours shows.
 		Goal g = line == null || lead.paused || !in ? Goal.STEP : Goal.of(tracker, new GameFacts(client, bag), goal, onScreen(InterfaceID.Shopmain.ITEMS), bankOnScreen(), bankNear(here), seller(tracker.toGetFirst()), seen(tracker.toGetFirst(), here));
 		Shown s = Shown.of(tracker, bag, here, lead, theirStep(line), looking(line));
 		if (s != null)
@@ -2010,7 +2061,7 @@ public class PlannerRoutePlugin extends Plugin
 		Coming.Ask ask = new Coming.Ask();
 		ask.guided = questHelper.there() && config.guiding() != PlannerRouteConfig.Guiding.OWN;
 		ask.helper = lead.helper;
-		String theirs = lead.helper ? questHelper.step() : null;
+		String theirs = theirWords();
 		ask.theirs = theirs == null ? null : StepWatch.key(theirs);
 		ask.steps = config.coming() ? Math.max(0, Math.min(Coming.MOST_STEPS, config.comingSteps())) : 0;
 		ask.get = g.holds ? g.get : null;
@@ -2071,7 +2122,7 @@ public class PlannerRoutePlugin extends Plugin
 
 	private int theirRealPlace(Line line)
 	{
-		String words = lead.helper ? questHelper.step() : null;
+		String words = theirWords();
 		int[] ours = words == null || line == null || line.quest == null ? null : line.quest.seen.get(StepWatch.key(words));
 		Guide.Step step = ours == null || ours.length < 3 || ours[0] != ours[1] ? null : line.quest.step(ours[0]);
 		for (int i = tracker.position(); step != null && i < tracker.route.endOfRun(tracker.position()); i++)

@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.AdditionalMatchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -88,6 +89,11 @@ public class SwitchTest
 	private final ClientToolbar toolbar = mock(ClientToolbar.class);
 	private final Player me = mock(Player.class);
 	private final Map<String, String> saved = new HashMap<>();
+	/** The game's own numbers for the progress of quests, by their place in the game. */
+	private final Map<Integer, Integer> numbers = new HashMap<>();
+	private static final int RUNE_MYSTERIES = 63;
+	private static final int DRAGON_SLAYER = 176;
+	private static final int SHEEP_SHEARER = 179;
 	private final List<PluginMessage> sent = new ArrayList<>();
 	/** What went to the clipboard. */
 	private final List<String> copied = new ArrayList<>();
@@ -145,6 +151,7 @@ public class SwitchTest
 		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
 		when(client.getIntStack()).thenReturn(new int[]{1});
 		when(client.getRealSkillLevel(any())).thenReturn(1);
+		when(client.getVarpValue(anyInt())).thenAnswer(i -> numbers.getOrDefault((int) i.getArgument(0), 0));
 		when(client.getWorldType()).thenReturn(EnumSet.of(WorldType.MEMBERS));
 		when(client.getLocalPlayer()).thenReturn(me);
 		when(me.getName()).thenReturn("Durial321");
@@ -271,15 +278,30 @@ public class SwitchTest
 		return found[0];
 	}
 
+	/** The button of the side panel that pauses the route and goes on with it, as it is after everything waiting for Swing is done. */
+	private JButton pauseButton() throws Exception
+	{
+		JButton[] found = new JButton[1];
+		PlannerRoutePanel panel = panel();
+		SwingUtilities.invokeAndWait(() -> found[0] = find(panel, PlannerRoutePanel.PAUSE) != null ? find(panel, PlannerRoutePanel.PAUSE) : find(panel, PlannerRoutePanel.GO_ON));
+		assertTrue("the side panel has a button to pause the route", found[0] != null);
+		return found[0];
+	}
+
 	private static JButton find(java.awt.Container in)
+	{
+		return find(in, StepOverlay.SWITCH);
+	}
+
+	private static JButton find(java.awt.Container in, String words)
 	{
 		for (java.awt.Component c : in.getComponents())
 		{
-			if (c instanceof JButton && StepOverlay.SWITCH.equals(((JButton) c).getText()))
+			if (c instanceof JButton && words.equals(((JButton) c).getText()))
 			{
 				return (JButton) c;
 			}
-			JButton inside = c instanceof java.awt.Container ? find((java.awt.Container) c) : null;
+			JButton inside = c instanceof java.awt.Container ? find((java.awt.Container) c, words) : null;
 			if (inside != null)
 			{
 				return inside;
@@ -586,8 +608,9 @@ public class SwitchTest
 	}
 
 	/**
-	 * The player chose another quest in Quest Helper: the route waits, and the box says how to return. A press, in the box or in the side
-	 * panel, takes Quest Helper back to the quest of the plan and the route goes on.
+	 * The player chose another quest in Quest Helper. It stays, for as long as the plan stands at the same part: nothing is asked. The
+	 * route does not wait for it; the box says what Quest Helper shows and how to return, and the button draws the eye at once. A
+	 * press, in the box or in the side panel, takes Quest Helper back to the quest of the plan.
 	 */
 	@Test
 	public void returnsFromAQuestThePlayerChose() throws Exception
@@ -599,31 +622,35 @@ public class SwitchTest
 		assertEquals("Rune Mysteries", shows);
 		picks("Dragon Slayer I");
 		ticks(1);
-		assertTrue(plugin.shown().lead.paused);
-		assertTrue(words(), words().contains("The route waits: you chose Dragon Slayer I in Quest Helper.") && words().contains(Shown.RETURN));
+		assertFalse("the route never pauses by itself", plugin.shown().lead.paused);
+		assertEquals("Dragon Slayer I", plugin.shown().lead.chosen);
+		assertTrue(words(), words().contains("Quest Helper shows Dragon Slayer I.") && words().contains(Shown.RETURN));
 		assertEquals("the quest of the plan is there to press", "Rune Mysteries", plugin.shown().toSwitch.quest);
-		assertFalse("just chosen: not yet", plugin.shown().toSwitch.flash);
-		ticks(Conductor.LOST + 1);
+		assertTrue("at once: we know where it stands", plugin.shown().toSwitch.flash);
+		int asked = starts().size();
+		ticks(3 * Conductor.SLOW);
+		assertEquals("it stays", "Dragon Slayer I", shows);
+		assertEquals("and nothing is asked", asked, starts().size());
+		assertTrue(stops().isEmpty());
 		assertTrue(plugin.shown().toSwitch.flash);
 		brightest();
-		picture("switch-waits");
-		int asked = starts().size();
+		picture("switch-aside");
 		press();
-		assertFalse("back on the route", plugin.shown().lead.paused);
+		assertNull("back on the route", plugin.shown().lead.chosen);
 		assertEquals(asked + 1, starts().size());
 		assertEquals("Rune Mysteries", shows);
 		ticks(1);
 		assertTrue(plugin.shown().lead.told);
 		assertFalse(plugin.shown().toSwitch.flash);
-		assertFalse(words(), words().contains("The route waits"));
+		assertFalse(words(), words().contains(Shown.LOOKS));
 
 		// The same with the button of the side panel.
 		picks("Dragon Slayer I");
 		ticks(1);
-		assertTrue(plugin.shown().lead.paused);
+		assertEquals("Dragon Slayer I", plugin.shown().lead.chosen);
 		JButton side = sideButton();
 		SwingUtilities.invokeAndWait(side::doClick);
-		assertFalse(plugin.shown().lead.paused);
+		assertNull(plugin.shown().lead.chosen);
 		assertEquals("Rune Mysteries", shows);
 		ticks(1);
 		assertTrue(plugin.shown().lead.told);
@@ -870,8 +897,8 @@ public class SwitchTest
 		assertEquals(1, stops().size());
 		assertEquals("Rune Mysteries", stops().get(0).getData().get("quest"));
 		ticks(1);
-		assertFalse("our own doing: the route does not wait", plugin.shown().lead.paused);
-		assertFalse(words(), words().contains("The route waits"));
+		assertNull("our own doing: the route does not wait", plugin.shown().lead.chosen);
+		assertFalse(words(), words().contains(Shown.LOOKS));
 		assertNull("nothing to switch to", plugin.shown().toSwitch.quest);
 		assertEquals(GREY, face(StepOverlay.SWITCH));
 		assertTrue(plugin.lastAsk(), plugin.lastAsk().startsWith("Asked to close Rune Mysteries ") && plugin.lastAsk().endsWith(" (by itself): Quest Helper shows no quest"));
@@ -906,7 +933,7 @@ public class SwitchTest
 			ticks(30);
 			assertEquals(i + 1, starts().size());
 			assertTrue(stops().isEmpty());
-			assertFalse(plugin.shown().lead.paused);
+			assertNull(plugin.shown().lead.chosen);
 			assertFalse(plugin.shown().toSwitch.flash);
 			assertTrue(plugin.shown().lead.told);
 			done();
@@ -927,7 +954,7 @@ public class SwitchTest
 		ticks(Conductor.SETTLE + 2);
 		assertEquals("Rune Mysteries", shows);
 		assertEquals(1, starts().size());
-		assertFalse(plugin.shown().lead.paused);
+		assertNull(plugin.shown().lead.chosen);
 	}
 
 	/** The same while the plan is at something to get. */
@@ -946,15 +973,15 @@ public class SwitchTest
 		assertNull(shows);
 		assertEquals(1, stops().size());
 		ticks(1);
-		assertFalse(plugin.shown().lead.paused);
+		assertNull(plugin.shown().lead.chosen);
 		done();
 		ticks(2);
 		assertEquals("Cook's Assistant", shows);
 	}
 
 	/**
-	 * What the player opens in Quest Helper by their own hand stays, also while the plan gets something: the route waits, and nothing
-	 * is closed. A quest of the route counts as the player's choice too, until the plan comes to it.
+	 * What the player opens in Quest Helper by their own hand stays, also while the plan gets something: nothing is closed, and the
+	 * route goes on beside it. A quest of the route counts as the player's choice too, until the plan comes to it.
 	 */
 	@Test
 	public void leavesAloneWhatThePlayerOpenedByHand() throws Exception
@@ -969,15 +996,20 @@ public class SwitchTest
 		ticks(Conductor.AWAY + 3 * Conductor.SLOW);
 		assertEquals("a quest that is not in the route", "Dragon Slayer I", shows);
 		assertTrue(stops().isEmpty());
-		assertTrue(plugin.shown().lead.paused);
+		assertEquals("Dragon Slayer I", plugin.shown().lead.chosen);
+		assertFalse("the route goes on", plugin.shown().lead.paused);
+		assertEquals("the thing to get is still the goal", Line.Kind.PICKUP, plugin.tracker().current().kind);
+		assertFalse("no word about it where there is nothing to switch to", words().contains(Shown.LOOKS));
 		picks("Cook's Assistant");
 		ticks(Conductor.AWAY + 3 * Conductor.SLOW);
 		assertEquals("a quest of the route", "Cook's Assistant", shows);
 		assertTrue(stops().isEmpty());
-		assertTrue(plugin.shown().lead.paused);
+		assertEquals("Cook's Assistant", plugin.shown().lead.chosen);
+		int asked = starts().size();
 		done();
 		ticks(2);
-		assertFalse("the plan has come to it", plugin.shown().lead.paused);
+		assertNull("the plan has come to it", plugin.shown().lead.chosen);
+		assertEquals("it was open already: only its page is asked for", 0, starts().stream().skip(asked).filter(m -> !Boolean.TRUE.equals(m.getData().get("page"))).count());
 		assertEquals("Cook's Assistant", shows);
 		assertTrue(plugin.shown().lead.told);
 	}
@@ -995,7 +1027,7 @@ public class SwitchTest
 		ticks(6 * Conductor.SLOW);
 		assertEquals(Conductor.STOPS, stops().size());
 		assertEquals("Rune Mysteries", shows);
-		assertFalse(plugin.shown().lead.paused);
+		assertNull(plugin.shown().lead.chosen);
 		assertTrue(plugin.lastAsk(), plugin.lastAsk().startsWith("Asked to close Rune Mysteries ") && plugin.lastAsk().endsWith(" (by itself): Quest Helper shows Rune Mysteries"));
 	}
 
@@ -1016,11 +1048,11 @@ public class SwitchTest
 		game("You've started a new quest: <col=0000ff>Sheep Shearer</col>");
 		picks("Sheep Shearer");
 		ticks(2);
-		assertFalse("not the player's choice", plugin.shown().lead.paused);
+		assertNull("not the player's choice", plugin.shown().lead.chosen);
 		ticks(Conductor.AWAY);
 		assertNull("put away again", shows);
 		assertEquals(2, stops().size());
-		assertFalse(plugin.shown().lead.paused);
+		assertNull(plugin.shown().lead.chosen);
 	}
 
 	/**
@@ -1075,5 +1107,333 @@ public class SwitchTest
 		menu("Stop Quest Helper", "<col=ff9040>Rune Mysteries</col>");
 		ticks(1);
 		assertNull(plugin.shown().close);
+	}
+
+	// One button pauses the route. It never pauses by itself: a quest picked by hand is a look aside.
+
+	/**
+	 * "Pause the route" in the side panel: to do something else for a while. Quest Helper is left alone, whatever the player opens there,
+	 * and the button reads "Go on with the route". A press on that: Quest Helper is back on the quest of the plan.
+	 */
+	@Test
+	public void pausesTheRouteAndGoesOn() throws Exception
+	{
+		listens = true;
+		install("Quest Helper");
+		load(visit("Rune Mysteries", "1-4"), visit("Cook's Assistant", "1"));
+		ticks(Conductor.SETTLE + 3);
+		assertEquals("Rune Mysteries", shows);
+		JButton pause = pauseButton();
+		assertEquals(PlannerRoutePanel.PAUSE, pause.getText());
+		assertTrue(pause.isVisible());
+		SwingUtilities.invokeAndWait(pause::doClick);
+		assertTrue(plugin.shown().lead.paused);
+		assertTrue(words(), words().contains(Shown.PAUSED) && words().contains(Shown.GO_ON));
+		assertNull("nothing to switch to while it is paused", plugin.shown().toSwitch.quest);
+		assertEquals(GREY, face(StepOverlay.SWITCH));
+		assertFalse(sideFlashes());
+		assertEquals(PlannerRoutePanel.GO_ON, pause.getText());
+		picture("switch-paused");
+		// Quest Helper is the player's alone now.
+		int asked = starts().size();
+		picks("Dragon Slayer I");
+		ticks(3 * Conductor.SLOW);
+		assertEquals("Dragon Slayer I", shows);
+		assertEquals(asked, starts().size());
+		assertTrue(stops().isEmpty());
+		assertNull(plugin.shown().lead.chosen);
+		assertFalse(plugin.shown().toSwitch.flash);
+		assertTrue("it does not end by itself", plugin.shown().lead.paused);
+		done();
+		assertTrue("nor with Done", plugin.shown().lead.paused);
+		assertEquals(asked, starts().size());
+		SwingUtilities.invokeAndWait(pause::doClick);
+		assertFalse(plugin.shown().lead.paused);
+		ticks(2);
+		assertEquals("Cook's Assistant", shows);
+		assertEquals(asked + 1, starts().size());
+		assertTrue(plugin.shown().lead.told);
+		assertFalse(words(), words().contains(Shown.PAUSED));
+		assertFalse(sideFlashes());
+		assertEquals(PlannerRoutePanel.PAUSE, pause.getText());
+	}
+
+	/**
+	 * The player looks at another quest, and then does the step of the route: the plan moves on by itself. They follow the route, so
+	 * Quest Helper goes to the quest of the plan's new part. Not in the middle of a fight: then when it is over.
+	 */
+	@Test
+	public void aQuestPickedByHandGoesWithThePlanWhenItMovesOn() throws Exception
+	{
+		listens = true;
+		install("Quest Helper");
+		load(visit("Rune Mysteries", "1"), visit("Sheep Shearer", "1"), visit("Cook's Assistant", "1"));
+		ticks(Conductor.SETTLE + 3);
+		assertEquals("Rune Mysteries", shows);
+		picks("Dragon Slayer I");
+		ticks(3 * Conductor.SLOW);
+		assertEquals("it stays while the plan stands at the same part", "Dragon Slayer I", shows);
+		assertEquals("Dragon Slayer I", plugin.shown().lead.chosen);
+		assertEquals("Rune Mysteries", plugin.tracker().current().quest.name);
+		// The game shows that the step of the route is done.
+		numbers.put(RUNE_MYSTERIES, 1);
+		ticks(3);
+		assertEquals("Sheep Shearer", plugin.tracker().current().quest.name);
+		assertEquals("Sheep Shearer", shows);
+		assertNull(plugin.shown().lead.chosen);
+		assertFalse(plugin.shown().toSwitch.flash);
+		assertTrue(plugin.shown().lead.told);
+		// The same in a fight: only when it is over.
+		picks("Dragon Slayer I");
+		ticks(2);
+		when(me.getHealthScale()).thenReturn(30);
+		numbers.put(SHEEP_SHEARER, 1);
+		ticks(10);
+		assertEquals("Cook's Assistant", plugin.tracker().current().quest.name);
+		assertEquals("not in the middle of a fight", "Dragon Slayer I", shows);
+		assertEquals("Dragon Slayer I", plugin.shown().lead.chosen);
+		when(me.getHealthScale()).thenReturn(-1);
+		ticks(2);
+		assertEquals("Cook's Assistant", shows);
+		assertNull(plugin.shown().lead.chosen);
+	}
+
+	/**
+	 * The quest that the player picked has itself moved on in the game since: they are doing it. Then it stays also when the plan moves
+	 * on, and the button goes on drawing the eye. A press is the way back, and so is Done.
+	 */
+	@Test
+	public void aQuestPickedByHandStaysWhileThePlayerIsDoingIt() throws Exception
+	{
+		listens = true;
+		install("Quest Helper");
+		load(visit("Rune Mysteries", "1"), visit("Cook's Assistant", "1"), visit("Sheep Shearer", "1"));
+		ticks(Conductor.SETTLE + 3);
+		picks("Dragon Slayer I");
+		ticks(3);
+		numbers.put(DRAGON_SLAYER, 1);
+		ticks(2);
+		numbers.put(RUNE_MYSTERIES, 1);
+		ticks(3 * Conductor.SLOW);
+		assertEquals("the plan moved on", "Cook's Assistant", plugin.tracker().current().quest.name);
+		assertEquals("they are doing it: it stays", "Dragon Slayer I", shows);
+		assertEquals(1, starts().size());
+		assertTrue(stops().isEmpty());
+		assertEquals("Dragon Slayer I", plugin.shown().lead.chosen);
+		assertTrue("the button is the way back", plugin.shown().toSwitch.flash);
+		assertEquals("Cook's Assistant", plugin.shown().toSwitch.quest);
+		assertTrue(words(), words().contains("Quest Helper shows Dragon Slayer I.") && words().contains(Shown.RETURN));
+		press();
+		assertEquals("Cook's Assistant", shows);
+		ticks(1);
+		assertNull(plugin.shown().lead.chosen);
+		assertTrue(plugin.shown().lead.told);
+		// Done is the player's own press as well: Quest Helper goes on with the route.
+		picks("Dragon Slayer I");
+		ticks(2);
+		numbers.put(DRAGON_SLAYER, 2);
+		ticks(2);
+		assertEquals("Dragon Slayer I", plugin.shown().lead.chosen);
+		done();
+		assertNull("at once", plugin.shown().lead.chosen);
+		ticks(2);
+		assertEquals("Sheep Shearer", shows);
+	}
+
+	/** A quest of the route, picked by hand before the plan is there: it stays, and when the plan comes to it nothing more is asked. */
+	@Test
+	public void aQuestOfTheRoutePickedByHandIsMetByThePlan() throws Exception
+	{
+		listens = true;
+		install("Quest Helper");
+		load(visit("Rune Mysteries", "1"), visit("Cook's Assistant", "1"));
+		ticks(Conductor.SETTLE + 3);
+		picks("Cook's Assistant");
+		ticks(3 * Conductor.SLOW);
+		assertEquals("Cook's Assistant", shows);
+		assertEquals("Cook's Assistant", plugin.shown().lead.chosen);
+		assertTrue(plugin.shown().toSwitch.flash);
+		int asked = starts().size();
+		numbers.put(RUNE_MYSTERIES, 1);
+		ticks(3);
+		assertEquals("Cook's Assistant", plugin.tracker().current().quest.name);
+		assertEquals("Cook's Assistant", shows);
+		assertNull(plugin.shown().lead.chosen);
+		assertTrue(plugin.shown().lead.told);
+		assertFalse(plugin.shown().toSwitch.flash);
+		assertEquals("it was open already: only its page is asked for", 0, starts().stream().skip(asked).filter(m -> !Boolean.TRUE.equals(m.getData().get("page"))).count());
+	}
+
+	/** The player closes the quest that they looked at: Quest Helper has nothing open, and the quest of the plan comes back by itself. */
+	@Test
+	public void closingTheQuestThatWasPickedByHandBringsThePlansBack() throws Exception
+	{
+		listens = true;
+		install("Quest Helper");
+		load(visit("Rune Mysteries", "1-4"), visit("Cook's Assistant", "1"));
+		ticks(Conductor.SETTLE + 3);
+		picks("Dragon Slayer I");
+		ticks(5);
+		assertEquals("Dragon Slayer I", plugin.shown().lead.chosen);
+		picks(null);
+		ticks(2);
+		assertEquals("Rune Mysteries", shows);
+		assertNull(plugin.shown().lead.chosen);
+		ticks(1);
+		assertTrue(plugin.shown().lead.told);
+	}
+
+	/** The pictures of the README: the order of the tasks at one stop of the test route, and the box as it goes from one quest to the next. */
+	@Test
+	public void drawsTheOrderAndTheSwitchForTheReadme() throws Exception
+	{
+		install("Quest Helper");
+		String route = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("demo/test-route.txt")), java.nio.charset.StandardCharsets.UTF_8);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(route));
+		// The first stop with three different quests in Rellekka's corner, or else the first one with three quests at all.
+		List<Integer> firsts = firstLines("Olaf's Quest", "Cold War");
+		assertTrue("a stop with several quests", firsts.size() >= 3);
+		List<Line> lines = plugin.tracker().route.lines;
+		// The character has what these quests ask for, and has opened the bank once.
+		ItemManager items = injector.getInstance(ItemManager.class);
+		when(items.canonicalize(anyInt())).thenAnswer(i -> i.getArgument(0));
+		holds(net.runelite.api.gameval.InventoryID.BANK, "Tin ore", 8, "Gold ore", 1, "Ring mould", 1, "Coins", 5000);
+		holds(net.runelite.api.gameval.InventoryID.INV, "Bronze axe", 1, "Oak plank", 10, "Plank", 1, "Spade", 1, "Knife", 1, "Coins", 500, "Tin ore", 8);
+		plugin.new Actions().jump(firsts.get(0));
+		picks(lines.get(firsts.get(0)).title);
+		ticks(8);
+		BufferedImage one = box();
+		side(1000); // now the list has its size and can go to the line
+		plugin.new Actions().jump(firsts.get(1));
+		side(1000);
+		plugin.new Actions().jump(firsts.get(0));
+		BufferedImage order = side(1000);
+		plugin.new Actions().jump(firsts.get(1));
+		ticks(8);
+		brightest();
+		BufferedImage two = box();
+		picks(lines.get(firsts.get(1)).title);
+		ticks(8);
+		BufferedImage three = box();
+		plugin.new Actions().jump(firsts.get(2));
+		picks(lines.get(firsts.get(2)).title);
+		ticks(8);
+		BufferedImage four = box();
+
+		File out = new File(System.getProperty("pictures"));
+		out.mkdirs();
+		ImageIO.write(order, "png", new File(out, "readme-order.png"));
+		String a = lines.get(firsts.get(0)).title;
+		String b = lines.get(firsts.get(1)).title;
+		String c = lines.get(firsts.get(2)).title;
+		ImageIO.write(row(new BufferedImage[]{one, two, three, four}, new String[]{"1. " + a, "2. Time to switch", "3. " + b, "4. " + c}), "png", new File(out, "readme-switch.png"));
+	}
+
+	/** Puts these things and amounts in the bag or the bank. */
+	private void holds(int where, Object... things)
+	{
+		List<net.runelite.api.Item> items = new ArrayList<>();
+		for (int i = 0; i < things.length; i += 2)
+		{
+			int n = (int) things[i + 1];
+			boolean one = where == net.runelite.api.gameval.InventoryID.BANK || things[i].equals("Coins");
+			int id = things[i].equals("Coins") ? net.runelite.api.gameval.ItemID.COINS : TestData.GUIDE.itemIds((String) things[i])[0];
+			for (int k = 0; k < (one ? 1 : n); k++)
+			{
+				items.add(new net.runelite.api.Item(id, one ? n : 1));
+			}
+		}
+		if (where == net.runelite.api.gameval.InventoryID.BANK)
+		{
+			net.runelite.api.widgets.Widget window = mock(net.runelite.api.widgets.Widget.class);
+			when(client.getWidget(net.runelite.api.gameval.InterfaceID.Bankmain.UNIVERSE)).thenReturn(window);
+		}
+		net.runelite.api.ItemContainer c = mock(net.runelite.api.ItemContainer.class);
+		when(c.getItems()).thenReturn(items.toArray(new net.runelite.api.Item[0]));
+		when(client.getItemContainer(where)).thenReturn(c);
+		bus.post(new net.runelite.api.events.ItemContainerChanged(where, c));
+	}
+
+	/** Where each quest begins at the first stop that has these quests and at least three in all: places in the list of lines. */
+	private List<Integer> firstLines(String... names)
+	{
+		List<Line> lines = plugin.tracker().route.lines;
+		Map<Integer, Map<String, Integer>> stops = new java.util.TreeMap<>();
+		for (int i = 0; i < lines.size(); i++)
+		{
+			Line l = lines.get(i);
+			if (l.kind == Line.Kind.STEP && l.quest != null)
+			{
+				stops.computeIfAbsent(l.stop, k -> new java.util.LinkedHashMap<>()).putIfAbsent(l.title, i);
+			}
+		}
+		return stops.values().stream().filter(m -> m.size() >= 3 && m.keySet().containsAll(Arrays.asList(names))).map(m -> (List<Integer>) new ArrayList<>(m.values()))
+			.findFirst().orElse(new ArrayList<>());
+	}
+
+	private BufferedImage box()
+	{
+		BufferedImage image = new BufferedImage(260, 420, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = paper(image);
+		Dimension d = null;
+		for (int i = 0; i < 3; i++)
+		{
+			g.setColor(new java.awt.Color(70, 90, 60));
+			g.fillRect(0, 0, 260, 420);
+			d = plugin.box().render(g);
+		}
+		return image.getSubimage(0, 0, Math.min(260, d.width), Math.min(420, d.height));
+	}
+
+	private BufferedImage side(int height) throws Exception
+	{
+		PlannerRoutePanel panel = panel();
+		int wide = net.runelite.client.ui.PluginPanel.PANEL_WIDTH + net.runelite.client.ui.PluginPanel.SCROLLBAR_WIDTH;
+		BufferedImage image = new BufferedImage(wide, height, BufferedImage.TYPE_INT_RGB);
+		SwingUtilities.invokeAndWait(() ->
+		{
+		});
+		SwingUtilities.invokeAndWait(() ->
+		{
+			panel.setSize(wide, height);
+			for (int i = 0; i < 2; i++)
+			{
+				forget(panel);
+				layout(panel);
+			}
+			panel.printAll(image.createGraphics());
+		});
+		return image;
+	}
+
+	/** The boxes next to each other with a word above each and an arrow in between. */
+	private BufferedImage row(BufferedImage[] boxes, String[] words)
+	{
+		int gap = 34;
+		int top = 30;
+		int high = Arrays.stream(boxes).mapToInt(BufferedImage::getHeight).max().getAsInt();
+		int wide = Arrays.stream(boxes).mapToInt(BufferedImage::getWidth).sum() + gap * (boxes.length - 1) + 20;
+		BufferedImage all = new BufferedImage(wide, high + top + 10, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = all.createGraphics();
+		g.setColor(new java.awt.Color(30, 34, 30));
+		g.fillRect(0, 0, all.getWidth(), all.getHeight());
+		g.setFont(net.runelite.client.ui.FontManager.getRunescapeBoldFont());
+		int x = 10;
+		for (int i = 0; i < boxes.length; i++)
+		{
+			g.setColor(new java.awt.Color(255, 200, 80));
+			g.drawString(words[i], x, 20);
+			g.drawImage(boxes[i], x, top, null);
+			x += boxes[i].getWidth();
+			if (i < boxes.length - 1)
+			{
+				int y = top + 60;
+				g.fillRect(x + 7, y - 2, 12, 5);
+				g.fillPolygon(new int[]{x + 18, x + 28, x + 18}, new int[]{y - 8, y, y + 9}, 3);
+			}
+			x += gap;
+		}
+		g.dispose();
+		return all;
 	}
 }

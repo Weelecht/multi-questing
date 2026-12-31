@@ -201,7 +201,8 @@ public class MakingTest
 		assertTrue(l.prey.isEmpty());
 		l = line("{\"item\":\"Weeds\",\"how\":\"gather\",\"from\":\"Some patch of ours\"}");
 		assertEquals("Rake the patch for Weeds. You need the Rake.", l.text);
-		assertNull(l.seller);
+		assertEquals("no numbers for it: a patch that can be raked is known by its menu", "Rake", l.seller.works);
+		assertEquals(0, l.seller.objects.length);
 		assertNull("said in the line: no second line", Goal.onTheSpot(l));
 		// Weeds bought or found on the ground take no rake.
 		assertTrue(line("{\"item\":\"Weeds\",\"how\":\"spawn\",\"at\":[3200,3200,0]}").uses.isEmpty());

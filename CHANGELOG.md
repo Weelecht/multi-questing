@@ -1,5 +1,37 @@
 # Change log
 
+## 1.3, 31 December 2026
+
+**Quest Helper**
+
+- New button in the side panel: "Pause the route" and "Go on with the route". The route never pauses by itself.
+- A quest that you open in Quest Helper by hand stays open while the route goes on. **Switch** takes you back. So does the next step of the route, but not in a fight and not while you make progress in that quest.
+
+**Items**
+
+- What you have made is known. With the Ardougne knight helm in hand, nothing asks for the steel full helm and the red dye again. The same for 92 steps of 62 quests.
+- Something to wear says "wearing" or "put it on". Things worn together are one line.
+- A tool in your bank is taken out, not bought. Any pickaxe or axe counts, and so does any lantern, bow, crossbow or kind of nails where the quest takes any.
+- Gathering says which tool to use and what to wear. Fishing spots and patches with weeds are outlined.
+- What the route has no way planned for is a step of its own, "Not planned", with what is known about getting it.
+
+**Bank and inventory**
+
+- "Does not fit in one go" is said less often and is right more often. Copy the route to the plugin again to get this.
+- What the route puts away at a bank is marked to go, also when its quest is still open. Tools that the route keeps for later are not.
+- More of one thing than an inventory holds, such as 40 pots, is said where you pick it up.
+- A teleport item for the way to a fairy ring, such as the Ardougne cloak, is checked and marked in the bank like the others.
+
+**Fixed**
+
+- Steps that were ticked too early in 13 quests: Ernest the Chicken, Hazeel Cult, Temple of Ikov, A Shell of a Friend, A Night at the Theatre, In Search of the Myreque, Enlightened Journey, Beneath Cursed Sands, Rune Mysteries, What Lies Below, The Path of Glouphrie, Perilous Moons and Enakhra's Lament.
+
+**README and test route**
+
+- New pictures: the order of the tasks, and the box going from quest to quest.
+- The list of features is shorter, with about how much time a route saves.
+- A new test route.
+
 ## 1.2, 31 December 2026
 
 **Quest Helper**

@@ -90,7 +90,12 @@ class TestData
 		}
 		if (s.lead.paused)
 		{
-			out.add("The route waits: you chose " + s.lead.chosen + " in Quest Helper.");
+			out.add(Shown.PAUSED);
+			out.add(Shown.GO_ON);
+		}
+		else if (s.lead.chosen != null && s.toSwitch.quest != null)
+		{
+			out.add(Shown.LOOKS + s.lead.chosen + ".");
 			out.add(Shown.RETURN);
 		}
 		if (s.until != null)
@@ -100,7 +105,7 @@ class TestData
 				out.add(Shown.OPEN + s.lead.open);
 				out.add(s.openHow());
 			}
-			else if (s.lead.quest != null)
+			else if (s.lead.quest != null && s.lead.chosen == null)
 			{
 				out.add(Shown.HELPER + s.lead.quest);
 			}

@@ -108,7 +108,12 @@ class PlannerRoutePanel extends PluginPanel
 	private final Color toQuestFace;
 	private boolean flash;
 	private final Timer pulse = new Timer(100, e -> pulse());
-	private final JComponent goOn;
+	/** One button for doing something else for a while: "Pause the route", and then "Go on with the route". */
+	static final String PAUSE = "Pause the route";
+	static final String GO_ON = "Go on with the route";
+	private static final String PAUSE_TIP = "To do something else for a while: Quest Helper is left alone and nothing of the route is marked";
+	private static final String GO_ON_TIP = "Quest Helper shows the quest of the route again";
+	private final JButton pause;
 	private final JTextField search = new JTextField();
 	/** The part that stays in sight. */
 	private final JPanel top = column();
@@ -169,7 +174,8 @@ class PlannerRoutePanel extends PluginPanel
 		// Beside it stands Switch, 70 wide, with a gap of 4.
 		next.setPreferredSize(new Dimension(FIXED - 74, 30));
 		controls.setMaximumSize(new Dimension(Integer.MAX_VALUE, controls.getPreferredSize().height));
-		goOn = wide(button("Go on with the route", "Quest Helper shows the quest of the route again", actions::goOn));
+		pause = button(PAUSE, PAUSE_TIP, actions::pause);
+		wide(pause);
 		toQuest = new JButton(StepOverlay.SWITCH)
 		{
 			@Override
@@ -206,7 +212,7 @@ class PlannerRoutePanel extends PluginPanel
 		top.add(gap(3));
 		top.add(controls);
 		top.add(gap(3));
-		top.add(goOn);
+		top.add(pause);
 		top.add(gap(3));
 		title.setFont(FontManager.getRunescapeBoldFont());
 		top.add(title);
@@ -366,7 +372,10 @@ class PlannerRoutePanel extends PluginPanel
 		title.setVisible(s != null);
 		brief.setVisible(v != null);
 		items(v);
-		goOn.setVisible(s != null && s.lead.paused);
+		boolean paused = s != null && s.lead.paused;
+		pause.setVisible(s != null);
+		pause.setText(paused ? GO_ON : PAUSE);
+		pause.setToolTipText(paused ? GO_ON_TIP : PAUSE_TIP);
 		if (v == null)
 		{
 			// The words for no route are in the list.
@@ -379,7 +388,7 @@ class PlannerRoutePanel extends PluginPanel
 			next.setText(s != null && s.until != null ? "Next" : "Done");
 			progress.setText(v.closed() + " of " + v.route.lines.size() + " done");
 			title.setText(s == null ? "" : s.number + ": " + s.title);
-			fit(brief, (s == null ? current(v) : s.until != null ? "Go on until: " + s.until : s.text).replaceAll("\\s+", " ").trim(), BRIEF);
+			fit(brief, (s == null ? current(v) : s.until != null ? (s.lead.paused ? "Paused. This part ends with: " : "Go on until: ") + s.until : (s.lead.paused ? "Paused. " : "") + s.text).replaceAll("\\s+", " ").trim(), BRIEF);
 			now.setText(s == null ? "" : more(v));
 		}
 		now.setVisible(!now.getText().isEmpty());
@@ -423,7 +432,8 @@ class PlannerRoutePanel extends PluginPanel
 		for (Shown.Need n : s.needs)
 		{
 			Bag.Have look = n.look();
-			JLabel state = label(n.state(v.bankSeen), look == Bag.Have.CARRIED ? GOOD : look == Bag.Have.BANK || look == Bag.Have.NOTED ? WARN : look == Bag.Have.MISSING ? BAD : QUIET);
+			Color colour = look == Bag.Have.CARRIED ? GOOD : look == Bag.Have.BANK || look == Bag.Have.NOTED ? WARN : look == Bag.Have.MISSING ? BAD : QUIET;
+			JLabel state = label(n.brief(v.bankSeen), colour);
 			state.setVerticalAlignment(JLabel.TOP);
 			JPanel row = new JPanel(new BorderLayout(6, 0));
 			row.setOpaque(false);
@@ -433,6 +443,11 @@ class PlannerRoutePanel extends PluginPanel
 			row.add(state, BorderLayout.EAST);
 			row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
 			items.add(row);
+			if (n.more(v.bankSeen) != null)
+			{
+				// For things worn together: what is still lacking, "put on the platelegs".
+				items.add(text(n.more(v.bankSeen), colour, INNER - 30));
+			}
 			if (n.note != null)
 			{
 				// For the list of a bank visit: what each thing is for.
@@ -454,7 +469,8 @@ class PlannerRoutePanel extends PluginPanel
 		StringBuilder b = new StringBuilder(s.stop).append("\n\n").append(s.title).append("\n");
 		if (s.until != null)
 		{
-			b.append(s.lead.paused ? "This part of the route goes on until you have done this:\n"
+			b.append(s.lead.paused ? Shown.PAUSED + " This part goes on until you have done this:\n"
+				: s.lead.chosen != null ? Shown.LOOKS + s.lead.chosen + ". " + Shown.RETURN + " This part of the route goes on until you have done this:\n"
 				: s.lead.open != null ? Shown.OPEN + s.lead.open + ". Follow it until you have done this:\n"
 				: Shown.HELPER + (s.lead.quest != null ? s.lead.quest : s.title) + ". Follow it until you have done this:\n")
 				.append(s.until).append("\n").append(s.lead.probablyOver ? "You are probably done here. Press Next." : "Then press Next, unless the route moves on by itself.");
@@ -462,7 +478,7 @@ class PlannerRoutePanel extends PluginPanel
 		else
 		{
 			b.append(s.words()).append(s.helperLine() == null ? "" : "\n" + s.helperLine() + ".").append(s.goal.note == null ? "" : "\n\n" + s.goal.note)
-				.append(s.hunt == null || s.hunt.warn == null ? "" : "\n\n" + s.hunt.warn).append(s.hunt == null || s.hunt.note == null ? "" : "\n\n" + s.hunt.note);
+				.append(s.hint() == null ? "" : "\n\n" + s.hint()).append(s.hunt == null || s.hunt.warn == null ? "" : "\n\n" + s.hunt.warn).append(s.hunt == null || s.hunt.note == null ? "" : "\n\n" + s.hunt.note);
 		}
 		for (Needs.Say say : s.ahead.says(s.atBank, true))
 		{

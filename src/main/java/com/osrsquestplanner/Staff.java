@@ -11,8 +11,10 @@ final class Staff
 {
 	static final int DRAMEN = 772;
 	static final int LUNAR = 9084;
-	/** Both staffs. The half-made lunar staff of Lunar Diplomacy (9091 to 9093) opens nothing and is not one of them. */
-	static final int[] IDS = {DRAMEN, LUNAR};
+	/** The lunar staff while Lunar Diplomacy makes it at the altars (Lunar staff - pt1 to pt3). The wiki on it: unfinished at any stage it still works as a dramen staff for fairy rings and the shed. */
+	static final int[] PARTS = {9091, 9092, 9093};
+	/** Everything that counts as the staff: both staffs and the part-made one. */
+	static final int[] IDS = {DRAMEN, LUNAR, PARTS[0], PARTS[1], PARTS[2]};
 	/** The elite Lumbridge & Draynor diary: all tasks done (the number Shortest Path goes by), or its reward claimed (diary-values.json). Either will do. */
 	static final int DIARY_DONE = 4498;
 	static final int DIARY_CLAIMED = 4538;

@@ -754,6 +754,7 @@ public class GoalTest
 		java.util.List<String> lost = new java.util.ArrayList<>();
 		java.util.Set<String> placeless = new java.util.TreeSet<>();
 		java.util.Set<String> found = new java.util.TreeSet<>();
+		java.util.Set<String> open = new java.util.TreeSet<>();
 		java.util.List<RouteFile.Pickup> asked = file.stops.stream().flatMap(s -> s.pickups.stream()).collect(java.util.stream.Collectors.toList());
 		int lines = 0;
 		for (int i = 0; i < r.lines.size(); i++)
@@ -788,6 +789,11 @@ public class GoalTest
 			assertFalse(g.holds);
 			String says = Goal.onTheSpot(l);
 			// Said by the line itself, or in one more line.
+			if (l.text.endsWith("yourself: the route has no way planned for it."))
+			{
+				open.add(l.item); // the planner knows no way, and the line says so: see NotPlannedTest
+				continue;
+			}
 			if (!l.says && (says == null || (!says.startsWith("Make ") && !says.startsWith("Get it here"))))
 			{
 				lost.add(r.number(l) + " " + l.text);
@@ -806,6 +812,7 @@ public class GoalTest
 		System.out.println("TEST ROUTE, place from the plugin's own list: " + found);
 		assertEquals("each thing to get is a line of its own", file.stops.stream().mapToInt(s -> s.pickups.size()).sum(), lines);
 		assertTrue("neither a place nor a word on how: " + lost, lost.isEmpty());
+		assertTrue("only a few things without a way: " + open, open.size() <= 6);
 	}
 
 	/** The test route in the demo folder: every purchase with a place leads there first. */
@@ -815,17 +822,18 @@ public class GoalTest
 		String text = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("demo/test-route.txt")), java.nio.charset.StandardCharsets.UTF_8);
 		Route r = Route.of(RouteFile.parse(GSON, text.trim()), TestData.GUIDE);
 		Tracker t = new Tracker(r);
-		int stop = 0;
-		while (r.file.stops.get(stop).n != 4)
+		// The first purchase with a place, whatever the route of today buys first.
+		int at = 0;
+		while (!r.lines.get(at).title.equals("Buy first") || r.lines.get(at).spot == null || r.lines.get(at).has().length == 0)
 		{
-			stop++;
+			at++;
 		}
-		t.jump(r.firstLine(stop));
-		game.here = new Spot(1700, 3140, 0);
+		Line buy = r.lines.get(at);
+		t.jump(at);
+		game.here = new Spot(buy.spot.x + 23, buy.spot.y + 26, buy.spot.plane);
 		Goal g = tick(t);
-		assertEquals("Needle", g.get.item);
+		assertEquals(buy.item, g.get.item);
 		assertTrue(g.holds);
-		assertTrue(g.spot.same(new Spot(1677, 3114, 0)));
-		assertEquals(4, g.more);
+		assertTrue(g.spot.same(buy.spot));
 	}
 }

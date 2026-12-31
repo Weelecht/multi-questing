@@ -57,6 +57,14 @@ class RouteFile
 		List<Visit> visits;
 		/** From the stop where the dramen or lunar staff has to be with you up to the stop that needs it; null otherwise, and in an older route. See Staff. */
 		StaffUse staff;
+		/** A teleport of your own that comes before the ride in travel: by cloak to the monastery, then the fairy ring near it. Null otherwise, and in an older route. */
+		Board board;
+		/**
+		 * The plan's own count of the inventory at this stop: the places taken when the stop begins, the most at any moment of it, and as a
+		 * third number how often the plan goes when it does not fit in one go. A stack is one place, something worn none. Null in a route from
+		 * before 31 December 2026 and where the planner had nothing to count. See Room.
+		 */
+		int[] bag;
 
 		Spot spot()
 		{
@@ -72,6 +80,19 @@ class RouteFile
 		String why;
 		/** The letters of the fairy ring, or null. */
 		String code;
+	}
+
+	static class Board
+	{
+		/** The teleport to take first, by the name the planner has for it. */
+		String teleport;
+		/** The network that travel names, and the stop of it where you get on. */
+		String net;
+		String stop;
+		/** Where that stop is. */
+		int[] at;
+		/** How far it is on foot from where the teleport arrives. */
+		int tiles;
 	}
 
 	static class Pay
@@ -109,8 +130,12 @@ class RouteFile
 		String coin;
 		/** For something made: what it is made from, as many as this pickup takes in all. Empty when the route does not say. */
 		List<Use> uses;
-		/** For something made: the tools, by name. */
+		/** For something made or gathered: the tools, by name. */
 		List<String> tools;
+		/** The tools must be worn, such as gloves for nettles. */
+		boolean worn;
+		/** One line on how it is got, such as that a patch where something grows gives no weeds. Null when the route has none. */
+		String hint;
 	}
 
 	static class Use
@@ -233,6 +258,16 @@ class RouteFile
 				s.staff.why = clean(s.staff.why);
 				s.staff.code = clean(s.staff.code);
 			}
+			if (s.board != null)
+			{
+				s.board.teleport = clean(s.board.teleport);
+				s.board.net = clean(s.board.net);
+				s.board.stop = clean(s.board.stop);
+				if (s.board.teleport.isEmpty())
+				{
+					s.board = null;
+				}
+			}
 			s.pay = all(s.pay);
 			s.pay.removeIf(p -> p.coins <= 0);
 			for (Pay p : s.pay)
@@ -244,6 +279,10 @@ class RouteFile
 			}
 			s.pickups = all(s.pickups);
 			s.banks = BankVisit.clean(s.banks);
+			if (s.bag != null && (s.bag.length < 2 || s.bag.length > 3 || java.util.Arrays.stream(s.bag).anyMatch(n -> n < 0 || n > 10_000)))
+			{
+				s.bag = null;
+			}
 			// A bank visit is a bank at this stop, also in a route text that forgot the mark: BankStretch and the others go by it. Not a deposit box.
 			s.bank |= s.banks.stream().anyMatch(b -> !b.box);
 			// Every pickup, bank visit, training and line of text becomes a line of its own, like a numbered step.
@@ -270,6 +309,7 @@ class RouteFile
 				});
 				p.tools = all(p.tools);
 				p.tools.replaceAll(RouteFile::clean);
+				p.hint = p.hint == null || p.hint.trim().isEmpty() ? null : clean(p.hint);
 				p.price = Math.max(0, p.price);
 				p.coin = p.coin == null ? null : clean(p.coin);
 			}

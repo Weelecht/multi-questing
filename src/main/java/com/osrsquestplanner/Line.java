@@ -77,6 +77,8 @@ class Line
 	List<Use> uses = Collections.emptyList();
 	/** There are several ways to make it and the route does not say which: what is named is one of them, as an example. */
 	boolean guess;
+	/** One line of the route on how the thing is got, for the small text under the step. Null when it has none. */
+	String hint;
 	/** For something made: how, in plain words, and what to outline in the inventory. Null for everything else. */
 	Making making;
 	/** The line's own words say what to click or to use, so no second line repeats it. */
@@ -94,13 +96,21 @@ class Line
 		/** How many this pickup takes in all; 1 for a tool. */
 		final int quantity;
 		final boolean tool;
+		/** A tool that works only when worn, such as gloves for nettles. */
+		final boolean worn;
 
 		Use(String name, int[] ids, int quantity, boolean tool)
+		{
+			this(name, ids, quantity, tool, false);
+		}
+
+		Use(String name, int[] ids, int quantity, boolean tool, boolean worn)
 		{
 			this.name = name;
 			this.ids = ids;
 			this.quantity = quantity;
 			this.tool = tool;
+			this.worn = tool && worn;
 		}
 	}
 

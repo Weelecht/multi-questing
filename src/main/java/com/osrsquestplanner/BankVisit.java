@@ -85,9 +85,13 @@ final class BankVisit
 	String note;
 	/** How many times to go when it does not all fit, or 0. */
 	int trips;
+	/** The places of the inventory that the plan has filled when it leaves this bank, counted as the stop's numbers are (RouteFile.Stop.bag), or 0 when the plan does not say. */
+	int places;
 	List<Round> rounds;
 	List<Item> take;
 	List<Item> put;
+	/** Tools that the plan leaves with the player over this visit although nothing before the next bank uses them. A route from before 31 December 2026 has none. */
+	List<Item> keep;
 
 	Spot spot()
 	{
@@ -108,8 +112,10 @@ final class BankVisit
 			b.back = b.back == null || b.back.trim().isEmpty() ? null : RouteFile.clean(b.back);
 			b.note = b.note == null || b.note.trim().isEmpty() ? null : RouteFile.clean(b.note);
 			b.trips = Math.max(0, b.trips);
+			b.places = b.box || b.places < 0 || b.places > 10_000 ? 0 : b.places;
 			b.take = items(b.box ? null : b.take);
 			b.put = items(b.put);
+			b.keep = items(b.box ? null : b.keep);
 			b.rounds = new ArrayList<>(b.rounds == null ? Collections.<Round>emptyList() : b.rounds);
 			b.rounds.removeIf(r -> r == null || r.item == null || r.item.trim().isEmpty());
 			for (Round r : b.rounds)

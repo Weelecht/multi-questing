@@ -112,10 +112,7 @@ public class PartsTest
 	private void press()
 	{
 		acted = true;
-		if (conductor.paused())
-		{
-			conductor.resume();
-		}
+		conductor.follow();
 		if (lead.helper)
 		{
 			tracker.finishRun();

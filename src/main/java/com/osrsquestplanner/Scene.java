@@ -266,16 +266,24 @@ class Scene
 			}
 			people = found;
 		}
-		if (shop.objects.length > 0 && at != null)
+		if ((shop.objects.length > 0 || shop.works != null) && at != null)
 		{
 			List<TileObject> things = new ArrayList<>(objects);
-			for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(at.x, at.y, at.plane)))
+			works = shop.works;
+			try
 			{
-				LocalPoint p = LocalPoint.fromWorld(view, w);
-				if (p != null && w.getPlane() == view.getPlane())
+				for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(at.x, at.y, at.plane)))
 				{
-					search(view.getScene().getTiles()[w.getPlane()], p, shop.objects, things);
+					LocalPoint p = LocalPoint.fromWorld(view, w);
+					if (p != null && w.getPlane() == view.getPlane())
+					{
+						search(view.getScene().getTiles()[w.getPlane()], p, shop.objects, things);
+					}
 				}
+			}
+			finally
+			{
+				works = null;
 			}
 			objects = things;
 		}
@@ -293,16 +301,25 @@ class Scene
 			return null;
 		}
 		Spot best = null;
-		if (kind.objects.length > 0 && view.getScene() != null)
+		if ((kind.objects.length > 0 || kind.works != null) && view.getScene() != null)
 		{
 			List<TileObject> things = new ArrayList<>();
-			for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(here.x, here.y, here.plane)))
+			works = kind.works;
+			try
 			{
-				LocalPoint p = LocalPoint.fromWorld(view, w);
-				if (p != null && w.getPlane() == view.getPlane())
+				for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(here.x, here.y, here.plane)))
 				{
-					search(view.getScene().getTiles()[w.getPlane()], p, kind.objects, things, IN_SIGHT);
+					LocalPoint p = LocalPoint.fromWorld(view, w);
+					if (p != null && w.getPlane() == view.getPlane())
+					{
+						// By its menu every object in reach has to be asked: not as far as for a number.
+						search(view.getScene().getTiles()[w.getPlane()], p, kind.objects, things, kind.works != null ? BY_MENU : IN_SIGHT);
+					}
 				}
+			}
+			finally
+			{
+				works = null;
 			}
 			for (TileObject o : things)
 			{
@@ -438,20 +455,42 @@ class Scene
 		}
 	}
 
+	/** While sellers or nearest search: an object that offers this menu option right now counts too. Else null. */
+	private String works;
+	/** How far around the player a thing is looked for by its menu option. */
+	static final int BY_MENU = 15;
+
 	private boolean isObject(int id, int[] ids)
 	{
 		if (has(ids, id))
 		{
 			return true;
 		}
-		// Some objects take another shape during a quest.
-		ObjectComposition c = client.getObjectDefinition(id);
-		if (c == null || c.getImpostorIds() == null)
+		// Some objects take another shape during a quest, and a farming patch with all that grows in it.
+		ObjectComposition c = works == null && ids.length == 0 ? null : client.getObjectDefinition(id);
+		if (c == null)
 		{
 			return false;
 		}
-		ObjectComposition now = c.getImpostor();
-		return now != null && has(ids, now.getId());
+		ObjectComposition now = c.getImpostorIds() == null ? c : c.getImpostor();
+		return now != null && ((c != now && has(ids, now.getId())) || offers(now.getActions(), works));
+	}
+
+	/** Whether a menu has this option, such as Rake on a patch with weeds in it. */
+	static boolean offers(String[] actions, String option)
+	{
+		if (actions == null || option == null)
+		{
+			return false;
+		}
+		for (String a : actions)
+		{
+			if (option.equalsIgnoreCase(a))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private boolean isPerson(NPC n, Guide.Step step, Spot spot)

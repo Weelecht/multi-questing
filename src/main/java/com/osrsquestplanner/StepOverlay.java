@@ -181,7 +181,13 @@ class StepOverlay extends OverlayPanel
 		}
 		if (s.lead.paused)
 		{
-			line("The route waits: you chose " + s.lead.chosen + " in Quest Helper.", BANK);
+			line(Shown.PAUSED, BANK);
+			line(Shown.GO_ON, QUIET);
+		}
+		else if (s.lead.chosen != null && can)
+		{
+			// The player looks at another quest there. It stays; the button is the way back.
+			line(Shown.LOOKS + s.lead.chosen + ".", BANK);
 			line(Shown.RETURN, QUIET);
 		}
 		if (s.until != null)
@@ -192,8 +198,9 @@ class StepOverlay extends OverlayPanel
 				line(Shown.OPEN + s.lead.open, BANK);
 				line(s.openHow(), QUIET);
 			}
-			else if (s.lead.quest != null)
+			else if (s.lead.quest != null && s.lead.chosen == null)
 			{
+				// Not while it shows a quest that the player picked: the two lines above say what it shows, and how to get back.
 				line(Shown.HELPER + s.lead.quest, QUIET);
 			}
 			line("Until: " + Shown.cut(s.until, LONGEST_UNTIL), Color.WHITE);
@@ -227,6 +234,10 @@ class StepOverlay extends OverlayPanel
 			else if (s.inBank())
 			{
 				line("You have this in your bank. No need to get it.", BANK);
+			}
+			if (s.hint() != null)
+			{
+				line(s.hint(), QUIET);
 			}
 			if (s.hunt != null && s.hunt.warn != null)
 			{

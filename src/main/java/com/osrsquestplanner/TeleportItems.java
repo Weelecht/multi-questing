@@ -191,6 +191,12 @@ final class TeleportItems implements BankList.Source
 			for (RouteFile.Stop stop : s.journeys(t.route))
 			{
 				boolean shown = stop == current && !box.isEmpty();
+				// A teleport of your own first and then a network (RouteFile.Board): both have to be there, the cloak and the staff for the ring.
+				TeleportCheck.Use first = shown || stop.board == null ? null : use(stop.board.teleport, stop == current, free);
+				if (first != null)
+				{
+					uses.add(first);
+				}
 				TeleportCheck.Use u = shown ? null : use(stop.travel, stop == current, free);
 				if (u != null)
 				{
