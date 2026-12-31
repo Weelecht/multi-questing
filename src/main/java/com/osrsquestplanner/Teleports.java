@@ -54,6 +54,22 @@ final class Teleports
 		boolean used;
 		/** Something about it cannot be checked. Never called ready. */
 		boolean unsure;
+		/** The game's number for how many charges the item has left, or 0 when the game does not say. */
+		int charge;
+		/** For a book of teleports: the page that opens this one, or null. */
+		Page page;
+	}
+
+	/** A page that a quest hands out. It opens its teleport once it is used on the book, and brings charges. */
+	static final class Page
+	{
+		/** The game's number that is 1 once the page is in the book. */
+		int varbit;
+		int id;
+		String name;
+		/** By its name in net.runelite.api.Quest, or null. */
+		String quest;
+		int brings;
 	}
 
 	/** A rune with everything that stands for it: combination runes, and staffs and tomes while they are held. The plain rune comes first in ids. */
@@ -87,6 +103,7 @@ final class Teleports
 	private final Map<Integer, String> items = new HashMap<>();
 	private final Map<String, String> kinds = new HashMap<>();
 	private final Map<String, List<Way>> ways = new HashMap<>();
+	private final List<Way> pages = new ArrayList<>();
 
 	Teleports(Gson gson)
 	{
@@ -148,6 +165,10 @@ final class Teleports
 				for (Part p : w.parts)
 				{
 					p.ids = p.ids == null ? NONE : p.ids;
+				}
+				if (w.page != null && w.parts.size() == 1 && pages.stream().noneMatch(x -> x.page.id == w.page.id))
+				{
+					pages.add(w);
 				}
 			}
 			// Shortest Path has two spells called Ape Atoll Teleport: under that name both are ways, and the spellbook tells them apart.
@@ -212,6 +233,12 @@ final class Teleports
 			}
 		}
 		return best;
+	}
+
+	/** The ways that need a page in a book, each page once. */
+	List<Way> pages()
+	{
+		return pages;
 	}
 
 	Rune rune(String key)

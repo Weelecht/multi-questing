@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import java.io.Reader;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -25,6 +26,8 @@ class Guide
 	/** Changes when the steps change. A route carries the stamp of the steps it was made with. */
 	String stamp;
 	private Map<String, int[]> items;
+	/** By quest: what it hands out itself and nobody can buy, such as the mission reports of Cold War. */
+	private Map<String, int[]> keys;
 	/** Quest Helper's names for the achievement diaries: "Karamja Easy" to "Karamja Easy Diary". */
 	private Map<String, String> diaries;
 	/** Who opens each shop, by the shop's name on the wiki. */
@@ -122,6 +125,12 @@ class Guide
 		private List<Step> steps;
 		private transient Map<Integer, Step> byNumber;
 
+		/** Whether the step of Quest Helper with this short name (StepWatch.key) is a fight, as far as we know. */
+		boolean fight(String key)
+		{
+			return things.stream().anyMatch(t -> t.f && Arrays.asList(t.k).contains(key));
+		}
+
 		/** Every step, in the quest's own order. */
 		List<Step> all()
 		{
@@ -188,6 +197,9 @@ class Guide
 		 * runelite/data/finer-progress.json.
 		 */
 		List<Gathered> gather;
+
+		/** Done in the player's own house, which stands where they chose: no place, and no path to one. */
+		boolean home;
 
 		Spot spot()
 		{
@@ -722,6 +734,13 @@ class Guide
 	Quest quest(String name)
 	{
 		return byName.get(name);
+	}
+
+	/** Whether this is a key item of that quest: handed out by the quest itself, and not to be bought. */
+	boolean key(String quest, int[] ids)
+	{
+		int[] own = keys == null || quest == null ? NONE : keys.getOrDefault(quest, NONE);
+		return Arrays.stream(ids).anyMatch(id -> Arrays.stream(own).anyMatch(k -> k == id));
 	}
 
 	/** The item's ids by its wiki name, or an empty array for a name the plugin does not have. */

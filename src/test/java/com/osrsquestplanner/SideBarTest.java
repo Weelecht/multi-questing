@@ -47,7 +47,7 @@ public class SideBarTest
 	/** The game in fixed mode: the lowest window there is. */
 	private static final int SMALL = Constants.GAME_FIXED_HEIGHT;
 	private static final int TALL = 900;
-	private static final String[] ALWAYS = {"Load route from clipboard", "Copy my account"};
+	private static final String[] ALWAYS = {"Load route", "Copy my account"};
 	private static final String[] ROUTE = {"Done", "Back", "Skip", "Undo"};
 	private static final String WORD = repeat("Supercalifragilistic", 15);
 

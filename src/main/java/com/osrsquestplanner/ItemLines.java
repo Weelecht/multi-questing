@@ -54,7 +54,11 @@ final class ItemLines
 		{
 			boolean enough = room.after() >= room.peak;
 			boolean now = room.free - room.in >= room.peak;
-			out.add(new Needs.Say(room.keep() + (now ? ": you have " + room.free + "." : enough ? ": enough once the orange items are in the bank." : "."), now ? Needs.Tone.QUIET : Needs.Tone.TAKE));
+			// Nothing when there is room enough: that asks for nothing.
+			if (!now)
+			{
+				out.add(new Needs.Say(room.keep() + (enough ? ": enough once the orange items are in the bank." : "."), Needs.Tone.TAKE));
+			}
 		}
 		if (room.foodWords() != null && out.size() < 2)
 		{

@@ -38,8 +38,12 @@ class Next
 	/** While Quest Helper guides: the needs are for everything at the stop that comes next, the quests there together. */
 	final boolean stop;
 
-	private Next(String way, String action, boolean danger, boolean fight, String foes, List<Shown.Need> needs, boolean stop)
+	/** For the box: only which quest, who and where, such as "Cold War: Larry, Rellekka". */
+	final String where;
+
+	private Next(String way, String action, boolean danger, boolean fight, String foes, List<Shown.Need> needs, boolean stop, String where)
 	{
+		this.where = where;
 		this.way = way;
 		this.action = action;
 		this.danger = danger;
@@ -52,7 +56,57 @@ class Next
 	/** After a task of a diary that Quest Helper shows before the one the plan stands at: that one comes next. */
 	static Next then(Line l)
 	{
-		return new Next(null, action(l), false, false, null, new ArrayList<>(), false);
+		return new Next(null, action(l), false, false, null, new ArrayList<>(), false, action(l));
+	}
+
+	/** On a journey the box names the place already: what comes next is the stop after it, unless there is danger at its end. */
+	private static int after(Tracker t, int n, boolean danger)
+	{
+		Line now = t.current();
+		if (danger || now == null || now.kind != Line.Kind.TRAVEL || t.route.lines.get(n).stop != now.stop)
+		{
+			return n;
+		}
+		int later = t.todo(t.route.endLine(now.stop));
+		return later < t.route.lines.size() ? later : n;
+	}
+
+	/** Which quest, who and where. A journey is about what comes at its end. */
+	private static String where(Tracker t, int n)
+	{
+		List<Line> lines = t.route.lines;
+		Line l = lines.get(n);
+		if (l.kind == Line.Kind.TRAVEL)
+		{
+			int there = t.todo(n + 1);
+			l = there < lines.size() && lines.get(there).stop == l.stop ? lines.get(there) : l;
+		}
+		RouteFile.Stop stop = t.route.stop(l);
+		String place = l.home ? "your own house" : stop.place + (stop.area.isEmpty() || stop.area.equals(stop.place) ? "" : ", " + stop.area);
+		if (l.kind == Line.Kind.BANK)
+		{
+			return l.bank != null && l.bank.name != null ? l.bank.name : "bank, " + place;
+		}
+		if (l.kind == Line.Kind.PICKUP)
+		{
+			return l.item + ": " + place;
+		}
+		String npc = l.step == null ? null : l.step.npc;
+		boolean said = npc == null || npc.isEmpty() || place.toLowerCase().contains(npc.toLowerCase());
+		Line now = t.current();
+		if (now != null && now.stop == l.stop && now.title.equals(l.title))
+		{
+			// The same quest at the same place: who, or else what.
+			return l.title + ": " + (npc == null || npc.isEmpty() ? action(l) : npc);
+		}
+		// Many stops are named after the first person there: beside another one only the area helps.
+		return l.title + ": " + (said ? place : npc + ", " + (stop.area.isEmpty() ? place : stop.area));
+	}
+
+	/** The one line of the box about what comes next, after "Next: ". */
+	String line()
+	{
+		return where + (danger ? fight ? " (a fight)" : " (monsters around)" : "");
 	}
 
 	/**
@@ -106,7 +160,7 @@ class Next
 		String action = danger && l.text.startsWith(ONLY_A_FIGHT) ? "" : banked ? "Take " + (l.toCarry() - carried > 1 ? l.toCarry() - carried + " " : "") + l.item + " out of the bank"
 			: seen && l.toGet(owned, carried) > 0 && l.toGet(owned, carried) < l.quantity ? action(l, l.toGet(owned, carried)) : action(l);
 		return new Next(way, title + (title.isEmpty() || action.isEmpty() ? "" : ": ") + action, danger,
-			danger && (l.fight() || l.step.foes.stream().anyMatch(f -> f.must)), danger ? foes(l.step.foes) : null, needs, stop);
+			danger && (l.fight() || l.step.foes.stream().anyMatch(f -> f.must)), danger ? foes(l.step.foes) : null, needs, stop, where(t, after(t, n, danger)));
 	}
 
 	/**
@@ -223,6 +277,6 @@ class Next
 
 	boolean same(Next o)
 	{
-		return o != null && danger == o.danger && stop == o.stop && action.equals(o.action) && Objects.equals(way, o.way) && Objects.equals(foes, o.foes) && Objects.equals(items(), o.items()) && have() == o.have();
+		return o != null && danger == o.danger && stop == o.stop && where.equals(o.where) && action.equals(o.action) && Objects.equals(way, o.way) && Objects.equals(foes, o.foes) && Objects.equals(items(), o.items()) && have() == o.have();
 	}
 }

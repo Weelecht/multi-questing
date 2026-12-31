@@ -372,8 +372,10 @@ public class HuntTest
 		assertTrue(h.foes.get(0).must);
 		Shown s = Shown.of(t, new Bag(), null);
 		assertTrue(s.danger().isEmpty());
+		assertFalse(s.dangerNow());
 		s.hunt = h;
 		assertEquals(h.foes, s.danger());
+		assertTrue("the folded box as well", s.dangerNow());
 		// Strong enough: only the level, quietly.
 		for (String skill : new String[]{"Attack", "Strength", "Defence", "Hitpoints"})
 		{

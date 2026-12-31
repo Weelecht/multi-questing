@@ -217,6 +217,48 @@ public class StockTest
 		assertEquals("1 of 4 needed", plank.state());
 	}
 
+	/** Cold War asks for all three mission reports at the end: they stay with the player, whatever banks and quests come between. */
+	@Test
+	public void aKeyItemOfAQuestStays()
+	{
+		StringBuilder far = new StringBuilder(HEAD + "{\"n\":1,\"place\":\"Zoo\",\"at\":[2597,3266,0],\"visits\":[{\"quest\":\"Cold War\",\"steps\":\"15-26\"}]}");
+		for (int n = 2; n < 40; n++)
+		{
+			far.append(",{\"n\":").append(n).append(",\"place\":\"Town ").append(n).append("\",\"at\":[3093,3243,0],\"bank\":true,\"banks\":[{\"name\":\"Draynor bank\",\"at\":[3093,3243,0],\"when\":\"way\",\"take\":[],\"put\":[{\"item\":\"Mission report (Ardougne)\",\"quantity\":1,\"stop\":40},{\"item\":\"Feather\",\"quantity\":5,\"stop\":40}]}],\"visits\":[{\"quest\":\"Cook's Assistant\",\"steps\":\"1\"}]}");
+		}
+		far.append(",{\"n\":40,\"place\":\"Iceberg\",\"at\":[2665,3988,1],\"visits\":[{\"quest\":\"Cold War\",\"steps\":\"27-70\"}]}]}");
+		Route r = Route.of(RouteFile.parse(GSON, far.toString()), TestData.GUIDE);
+		// An older plan says to put the report away: that is left out, and the rest of its list stays.
+		List<Line> banks = r.lines.stream().filter(l -> l.kind == Line.Kind.BANK).collect(Collectors.toList());
+		assertEquals(38, banks.size());
+		banks.forEach(l -> assertEquals("Feather", l.bank.put.stream().map(p -> p.item).collect(Collectors.joining(", "))));
+		assertTrue(banks.get(0).text, banks.get(0).text.contains("put away 1"));
+		Tracker t = new Tracker(r);
+		while (t.current().step == null || t.current().step.n != 26)
+		{
+			t.done();
+		}
+		Stock.Held h = held(map(10597, 1, 10598, 1, FEATHER, 5), map(), map());
+		Stock.Index x = Stock.Index.of(r, RoomTable.load(GSON), TELEPORTS);
+		for (boolean later : new boolean[]{false, true})
+		{
+			Stock s = Stock.of(t, h, Needs.of(t, h.have(), t.position(), null), Collections.emptyList(), x, null, true, false, null);
+			for (int report : new int[]{10597, 10598})
+			{
+				assertEquals(later + " " + row(s, report).when(), Stock.Kind.KEEP, row(s, report).kind);
+				assertEquals(0, row(s, report).put);
+			}
+			// The same in the middle of another quest.
+			t.done();
+			t.done();
+		}
+		while (t.current().step == null || t.current().step.n < 45)
+		{
+			t.done();
+		}
+		assertEquals("handed over: gone from the list of what to keep", Stock.Kind.DONE, row(Stock.of(t, h, Needs.of(t, h.have(), t.position(), null), Collections.emptyList(), x, null, true, false, null), 10597).kind);
+	}
+
 	@Test
 	public void usedTwiceWithABankBetween()
 	{
@@ -317,6 +359,33 @@ public class StockTest
 		assertEquals(Stock.Kind.DONE, row(over, ORE).kind);
 	}
 
+	/** The made-up guide with two changes: Alpha 1 makes a suit that no list names again. */
+	private static Route suit()
+	{
+		String guide = GUIDE.replace("{\"name\":\"Plank\",\"quantity\":1,\"ids\":[960]}]},", "{\"name\":\"Plank\",\"quantity\":1,\"ids\":[960]}],\"makes\":[{\"name\":\"Suit\",\"ids\":[9003],\"quantity\":1,\"from\":[]}]},");
+		assertTrue(!guide.equals(GUIDE));
+		return Route.of(RouteFile.parse(GSON, route("")), Guide.read(GSON, new StringReader(guide)));
+	}
+
+	@Test
+	public void whatAQuestMadeStaysWhileTheQuestGoesOn()
+	{
+		// Made at Alpha 1, and Alpha 3 is still to come: it may want the suit without saying so.
+		Stock open = stock(at(suit(), 3), held(map(9003, 1), map(), map()), true, true);
+		assertEquals(0, row(open, 9003).put);
+		assertEquals("Alpha is done", Stock.Kind.DONE, row(stock(at(suit(), 5), held(map(9003, 1), map(), map()), true, false), 9003).kind);
+	}
+
+	@Test
+	public void whatIsWornStaysOnWhileItsQuestGoesOn()
+	{
+		// The amulet is named at Alpha 1 only.
+		Stock open = stock(at(made(""), 3), held(map(), map(AMULET, 1), map()), true, false);
+		assertEquals(false, row(open, AMULET).putWorn);
+		Stock over = stock(at(made(""), 5), held(map(), map(AMULET, 1), map()), true, false);
+		assertEquals(true, row(over, AMULET).putWorn);
+	}
+
 	@Test
 	public void aFullPackBeforeAPickupIsSaidInTime()
 	{
@@ -352,9 +421,7 @@ public class StockTest
 		assertEquals(12, s.room.after());
 		assertNull(s.room.split());
 		List<Needs.Say> box = ItemLines.box(s, false);
-		assertEquals("Keep at least 11 places free for the coming steps: you have 11.", box.get(0).text);
-		assertEquals(Needs.Tone.QUIET, box.get(0).tone);
-		assertEquals("Put away 1: Chisel.", box.get(1).text);
+		assertEquals("there is room enough: nothing about that", "Put away 1: Chisel.", box.get(0).text);
 		assertEquals(java.util.Arrays.asList("Put away 1:", "Chisel", "Free places after this: 12", "Keep at least 11 places free for the coming steps"), PutNote.lines(s));
 		// Too few now, enough once the frames are obeyed.
 		Stock tight = stock(at(r, 5), held(map(HAMMER, 1, FEATHER, 20, PLANK, 3, CHISEL, 1, BUCKET, 12), map(), map()), true, false);
@@ -419,6 +486,12 @@ public class StockTest
 			+ "\"visits\":[{\"quest\":\"Alpha\",\"steps\":\"1-2\"}]},"
 			+ "{\"n\":2,\"place\":\"City\",\"at\":[3185,3441,0]," + pickup + "\"visits\":[" + visit + "]}]}";
 		return Route.of(RouteFile.parse(GSON, stops), Guide.read(GSON, new StringReader(GUIDE)));
+	}
+
+	/** At the bank before Alpha and Beta, which use up feathers one after the other. */
+	static Stock feathers(Stock.Held h)
+	{
+		return stock(new Tracker(two("{\"quest\":\"Beta\",\"steps\":\"1\"}", "")), h, true, false);
 	}
 
 	@Test

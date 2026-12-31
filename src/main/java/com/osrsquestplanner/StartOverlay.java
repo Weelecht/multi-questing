@@ -76,6 +76,10 @@ class StartOverlay extends Overlay
 		{
 			for (NPC n : starts.people())
 			{
+				if (!SceneOverlay.there(n))
+				{
+					continue;
+				}
 				outlines.drawOutline(n, width, blue, feather);
 				if (!said)
 				{

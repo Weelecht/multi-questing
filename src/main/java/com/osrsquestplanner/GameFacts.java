@@ -50,6 +50,12 @@ class GameFacts implements Facts
 	}
 
 	@Override
+	public Spells spells()
+	{
+		return bag.spells;
+	}
+
+	@Override
 	public boolean diary(String id)
 	{
 		return diaries != null && id != null && diaries.diary(id);

@@ -56,6 +56,9 @@ final class TeleportItems implements BankList.Source
 	private int inBox;
 	private boolean atBank;
 	private Along along;
+	private String page;
+	/** A book in the bank that a page with the player belongs in, or 0. */
+	private int book;
 	private int tick = -1;
 	private int position = -1;
 	private Object carried;
@@ -87,6 +90,13 @@ final class TeleportItems implements BankList.Source
 	{
 		look();
 		return words.get(r);
+	}
+
+	/** A page with the player that is not in its book yet: what to do with it, or null. */
+	String page()
+	{
+		look();
+		return page;
 	}
 
 	/** At a bank: how the teleports up to the next bank stand. Null elsewhere, and when there is none. */
@@ -128,6 +138,10 @@ final class TeleportItems implements BankList.Source
 		{
 			r.takes.forEach((id, n) -> all.merge(id, n, Integer::sum));
 		}
+		if (book > 0)
+		{
+			all.putIfAbsent(book, 1);
+		}
 		List<Take> out = new ArrayList<>();
 		all.forEach((id, n) ->
 		{
@@ -152,6 +166,8 @@ final class TeleportItems implements BankList.Source
 			results = Collections.emptyList();
 			words.clear();
 			along = null;
+			page = null;
+			book = 0;
 			tick = -1;
 			return;
 		}
@@ -170,6 +186,7 @@ final class TeleportItems implements BankList.Source
 		ridden = box;
 		Facts f = facts.get();
 		boolean free = Staff.free(f);
+		pages(bag, f);
 		List<TeleportCheck.Use> uses = new ArrayList<>();
 		List<Ride> asked = new ArrayList<>();
 		// First what the box shows: that is what the player does now.
@@ -220,6 +237,34 @@ final class TeleportItems implements BankList.Source
 		Widget open = client.getWidget(InterfaceID.Bankmain.UNIVERSE);
 		atBank = (open != null && !open.isHidden()) || list.banks().near(here.get(), AT_BANK);
 		along = count();
+	}
+
+	/** Whether the player carries a page that a quest gave and that is not in the book yet: the teleport opens only when it is used on it. */
+	private void pages(Bag bag, Facts f)
+	{
+		page = null;
+		book = 0;
+		for (Teleports.Way w : data.pages())
+		{
+			if (bag.carried(new int[]{w.page.id}) == 0 || f.varbit(w.page.varbit) != 0)
+			{
+				continue;
+			}
+			int[] books = w.parts.get(0).ids;
+			if (bag.carried(books) > 0)
+			{
+				page = "Use " + w.page.name + " on the book: it opens a new teleport.";
+				return;
+			}
+			for (int id : books)
+			{
+				if (bag.bank() != null && bag.bank().getOrDefault(id, 0) > 0)
+				{
+					book = id;
+					page = "The page " + w.page.name + " goes in " + data.item(id) + ": it is in your bank.";
+				}
+			}
+		}
 	}
 
 	private TeleportCheck.Use use(String name, boolean now, boolean free)

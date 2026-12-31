@@ -114,7 +114,7 @@ public class HelperPartsTest
 			watch.forget();
 		}
 		int p0 = tracker.position();
-		boolean moved = tracker.advance(game, worked.line, false);
+		boolean moved = tracker.advance(game, Math.max(worked.line, worked.left), false);
 		moved("the tick (Quest Helper's line " + worked.line + (after == null ? "" : ", number " + after.number + ", their step " + after.step) + ")", p0);
 		if (!moved && worked.exact >= 0 && tracker.putBack(worked.exact, game))
 		{

@@ -16,6 +16,8 @@ class Bag
 	/** What you carry as bank notes, under the number of the item itself. */
 	private Map<Integer, Integer> noted = Collections.emptyMap();
 	private Map<Integer, Integer> bank;
+	/** Whether the runes for a spell are there in place of its tablet; null: nobody looks, and the tablet is asked for. */
+	Spells spells;
 
 	void carried(Map<Integer, Integer> items)
 	{

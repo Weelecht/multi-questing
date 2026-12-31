@@ -6,7 +6,8 @@ import java.util.Locale;
  * Watches which step Quest Helper shows, to notice that a visit is over before the quest's own number tells. No RuneLite in here.
  *
  * Certain only when Quest Helper went from a step that we know is part of this visit to one that we know comes after it, and stays there.
- * If it goes back and forth, or only the place of the new step fits, the visit is "probably over" and the player decides.
+ * If it goes back and forth, or only the place of the new step fits, the visit is "probably over" and the player decides. A player who was
+ * further than the plan from the start never shows the visit itself: then one exact step after it, for twice as long, is as good.
  */
 class StepWatch
 {
@@ -119,6 +120,10 @@ class StepWatch
 		}
 		beyond++;
 		if (known && inside && !wavered && beyond >= CERTAIN)
+		{
+			return Sign.SURE;
+		}
+		if (known && !inside && !wavered && seen[0] == seen[1] && beyond >= 2 * CERTAIN)
 		{
 			return Sign.SURE;
 		}

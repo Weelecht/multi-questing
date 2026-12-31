@@ -5,6 +5,8 @@ import static com.osrsquestplanner.TestData.visit;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -362,7 +364,7 @@ public class PluginTest
 				boxes.add(words());
 			}
 		}
-		assertEquals("the box never changed", 1, boxes.stream().distinct().count());
+		assertEquals("the box never changed, but for the word on the one button", 1, boxes.stream().map(b -> b.replace(StepOverlay.SWITCH, StepOverlay.STUCK)).distinct().count());
 		assertTrue("asked again, quietly", sent("questhelper", "start").stream().filter(q -> q.equals("Rune Mysteries")).count() > 3);
 		assertEquals(2, plugin.tracker().current().step.n);
 	}
@@ -416,7 +418,7 @@ public class PluginTest
 		for (int i = 0; i < lines.length; i++)
 		{
 			// The top line is cut to fit, so only its start counts.
-			String line = (i == 0 ? lines[i].substring(0, lines[i].indexOf(':') + 1) : lines[i]).replaceAll("\\s+", "");
+			String line = (i == 0 ? lines[i].substring(0, Math.min(6, lines[i].length())) : lines[i]).replaceAll("\\s+", "");
 			int found = drawn.indexOf(line, at);
 			assertTrue(when + ": the box does not say \"" + lines[i] + "\" after the lines before it. It says: " + words(), found >= 0);
 			at = found + line.length();
@@ -2275,6 +2277,41 @@ public class PluginTest
 		assertNull(list.mark(ItemID.COINS));
 	}
 
+	/** Something that the plan puts away is kept: closing the bank with everything taken goes on all the same, and not before that. */
+	@Test
+	public void closingTheBankEndsTheBankVisit() throws Exception
+	{
+		character("Made Up Hero", 7);
+		int feather = TestData.GUIDE.itemIds("Feather")[0];
+		int rope = TestData.GUIDE.itemIds("Rope")[0];
+		standAt(3093, 3243);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText("{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"Draynor\",\"at\":[3093,3243,0],"
+			+ "\"banks\":[{\"name\":\"Draynor bank\",\"at\":[3093,3243,0],\"when\":\"way\",\"take\":[{\"item\":\"Feather\",\"quantity\":5,\"stop\":1}],\"put\":[{\"item\":\"Rope\",\"quantity\":1}]}],"
+			+ "\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1-4\"}]}]}"));
+		Line bank = plugin.tracker().current();
+		assertEquals(Line.Kind.BANK, bank.kind);
+		ItemContainer pack = container(rope, 1);
+		when(client.getItemContainer(InventoryID.INV)).thenReturn(pack);
+		bus.post(new ItemContainerChanged(InventoryID.INV, pack));
+		openBank(container(feather, 5));
+		ticks(3);
+		when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(null);
+		ticks(6);
+		assertSame("closed without the feathers", bank, plugin.tracker().current());
+		openBank(container(feather, 5));
+		ticks(1);
+		ItemContainer both = container(rope, 1, feather, 5);
+		when(client.getItemContainer(InventoryID.INV)).thenReturn(both);
+		bus.post(new ItemContainerChanged(InventoryID.INV, both));
+		openBank(container());
+		ticks(4);
+		assertSame("the bank is still open", bank, plugin.tracker().current());
+		when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(null);
+		ticks(1);
+		assertNotSame("closed: on to the quest", bank, plugin.tracker().current());
+		assertEquals("Rune Mysteries", plugin.tracker().current().title);
+	}
+
 	/** What is in the bank is taken out, not bought: the path leads to the nearest bank, and the shop is no goal. */
 	@Test
 	public void leadsToTheBankForWhatLiesThere() throws Exception
@@ -2736,7 +2773,7 @@ public class PluginTest
 		ticks(PlannerRoutePlugin.SAID_TICKS + 1);
 		assertNull(plugin.shown().lead.open);
 		picture("quest-helper-calm");
-		assertTrue(words(), words().contains("Quest Helper: Dragon Slayer I") && !words().contains(Shown.OPEN));
+		assertTrue(words(), words().startsWith("Dragon Slayer I") && !words().contains("Quest Helper: "));
 	}
 
 	/**
@@ -2781,12 +2818,209 @@ public class PluginTest
 			plugin.page(true);
 		}
 		assertTrue(plugin.shown().next.danger);
-		assertTrue(edge(orange));
+		assertTrue(words(), words().contains("(a fight)") || words().contains("(monsters around)"));
 		assertFalse(plugin.shown().fight && !edge(red));
 		plugin.page(true);
 		assertTrue(plugin.shown().fight);
 		assertTrue(edge(red));
 		assertFalse("nothing comes after it", edge(orange));
+	}
+
+	/** The words of a step that the box draws in cyan. */
+	private static String names(String text)
+	{
+		boolean[] key = Keys.of(text, null, "A Tail of Two Cats");
+		StringBuilder b = new StringBuilder();
+		for (int i = 0; i < key.length; i++)
+		{
+			b.append(key[i] ? text.charAt(i) : '|');
+		}
+		return b.toString().replaceAll("\\|+", "|").replaceAll("^\\||\\|$", "");
+	}
+
+	/** The - in the box: one line stays, with Switch and the button that opens it again. */
+	@Test
+	public void theBoxFoldsToOneLine() throws Exception
+	{
+		load(visit("Dragon Slayer I", "6-28"), visit("Rune Mysteries", "1-2"));
+		ticks(2);
+		StepOverlay overlay = plugin.box();
+		Graphics2D g = new BufferedImage(260, 420, BufferedImage.TYPE_INT_ARGB).createGraphics();
+		g.setFont(net.runelite.client.ui.FontManager.getRunescapeFont());
+		overlay.render(g);
+		Dimension open = overlay.render(g);
+		assertNotNull(overlay.buttons().button(StepOverlay.FOLD));
+		click(overlay, g, StepOverlay.FOLD);
+		verify(settings).setConfiguration(PlannerRouteConfig.GROUP, "folded", true);
+		when(config.folded()).thenReturn(true);
+		overlay.render(g);
+		Dimension folded = overlay.render(g);
+		assertTrue(folded + " of " + open, folded.height <= 32 && folded.width < open.width && open.height > 3 * folded.height);
+		assertNotNull("the button stays", overlay.buttons().button(StepOverlay.STUCK));
+		assertNull(overlay.buttons().button(StepOverlay.FORWARD));
+		picture("folded");
+		click(overlay, g, StepOverlay.UNFOLD);
+		verify(settings).setConfiguration(PlannerRouteConfig.GROUP, "folded", false);
+		assertEquals("Dishop Dennis|Farming Guild", names("Talk to Dishop Dennis at the entrance of the Farming Guild."));
+		assertEquals("Crabclaw Caves", names("Enter the Crabclaw Caves."));
+		assertEquals("Konar quo Maten|Mount Karuulm", names("Give stew to Konar quo Maten, then climb to the top of Mount Karuulm."));
+		assertEquals("", names("Cross the stepping stones."));
+		assertEquals("Unferth|Burthorpe", names("Go to Unferth in Burthorpe to start A Tail of Two Cats: Games necklace: Burthorpe."));
+	}
+
+	private static final int DANGER = new java.awt.Color(220, 50, 40).getRGB();
+	/** Any ground of the game behind the box. */
+	private static final java.awt.Color GROUND = new java.awt.Color(70, 90, 60);
+
+	/** The box as the game shows it, cut to its size. */
+	private BufferedImage drawn()
+	{
+		BufferedImage image = new BufferedImage(260, 420, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = image.createGraphics();
+		g.setFont(net.runelite.client.ui.FontManager.getRunescapeFont());
+		Dimension d = null;
+		// Again and again, as RuneLite draws a part in the size of the time before.
+		for (int i = 0; i < 3; i++)
+		{
+			g.setColor(GROUND);
+			g.fillRect(0, 0, 260, 420);
+			d = plugin.box().render(g);
+		}
+		return image.getSubimage(0, 0, d.width, d.height);
+	}
+
+	/** How many pixels of the outermost two rows and columns are red: all of them, or none. */
+	private static boolean redRim(BufferedImage box)
+	{
+		int red = 0;
+		int all = 0;
+		for (int y = 0; y < box.getHeight(); y++)
+		{
+			for (int x = 0; x < box.getWidth(); x++)
+			{
+				if (x < 2 || y < 2 || x >= box.getWidth() - 2 || y >= box.getHeight() - 2)
+				{
+					all++;
+					red += box.getRGB(x, y) == DANGER ? 1 : 0;
+				}
+			}
+		}
+		assertTrue(red + " of " + all, red == 0 || red == all);
+		return red > 0;
+	}
+
+	private boolean foldedRed()
+	{
+		when(config.folded()).thenReturn(true);
+		return redRim(drawn());
+	}
+
+	/** In one line the box cannot say who is there, so its edge is red for as long as the step is dangerous. Nothing moves by it. */
+	@Test
+	public void theFoldedBoxHasARedEdgeAtADangerousStep() throws Exception
+	{
+		load(visit("Priest in Peril", "5-7"));
+		ticks(2);
+		assertEquals(5, plugin.tracker().current().step.n);
+		assertTrue("the fight comes next: orange in the open box, as before", plugin.shown().next.danger);
+		assertFalse(redRim(drawn()));
+		assertFalse("and not red yet", foldedRed());
+		BufferedImage calm = drawn();
+		List<java.awt.Rectangle> buttons = Arrays.asList(new java.awt.Rectangle(plugin.box().buttons().button(StepOverlay.STUCK)), new java.awt.Rectangle(plugin.box().buttons().button(StepOverlay.UNFOLD)));
+
+		plugin.page(true);
+		assertEquals(6, plugin.tracker().current().step.n);
+		assertTrue(foldedRed());
+		BufferedImage red = drawn();
+		assertEquals(calm.getWidth() + " " + calm.getHeight(), red.getWidth() + " " + red.getHeight());
+		assertEquals("the buttons stay under the mouse", buttons, Arrays.asList(plugin.box().buttons().button(StepOverlay.STUCK), plugin.box().buttons().button(StepOverlay.UNFOLD)));
+		assertTrue("the name is whole", words().startsWith("Priest in Peril"));
+		// The open box has its red part inside, and no edge of its own.
+		when(config.folded()).thenReturn(false);
+		assertFalse(redRim(drawn()));
+		assertTrue(edge(DANGER));
+
+		plugin.new Actions().pause();
+		assertTrue(plugin.shown().lead.paused);
+		assertFalse("paused", foldedRed());
+		plugin.new Actions().pause();
+		assertTrue("and on again", foldedRed());
+
+		plugin.page(true);
+		assertEquals(7, plugin.tracker().current().step.n);
+		assertFalse("the next step is safe", foldedRed());
+
+		BufferedImage both = new BufferedImage(calm.getWidth() + 20, 2 * calm.getHeight() + 30, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = both.createGraphics();
+		g.setColor(GROUND);
+		g.fillRect(0, 0, both.getWidth(), both.getHeight());
+		g.drawImage(calm, 10, 10, null);
+		g.drawImage(red, 10, 20 + calm.getHeight(), null);
+		File out = new File(System.getProperty("pictures"));
+		out.mkdirs();
+		ImageIO.write(both, "png", new File(out, "folded-danger.png"));
+	}
+
+	/** While Quest Helper leads, the open box warns for the whole part of the quest. The edge of the folded one is for the step to do now. */
+	@Test
+	public void theRedEdgeIsForTheStepNowWhileQuestHelperLeads() throws Exception
+	{
+		install("Quest Helper");
+		numbers.put(302, 5); // the quest is under way: between the temple guardian and the golden key
+		load(visit("Priest in Peril", "9-13"));
+		ticks(Conductor.SETTLE + 1);
+		questHelperSays("Priest in Peril");
+		Line line = plugin.tracker().current();
+		questHelperStep(line, 9);
+		ticks(2);
+		assertNotNull("the whole part", plugin.shown().until);
+		assertTrue("the open box warns early", plugin.shown().fight && edge(DANGER));
+		assertFalse("a talk", foldedRed());
+		questHelperStep(line, 10);
+		ticks(1);
+		assertTrue("the monk", foldedRed());
+		ticks(StepWatch.CERTAIN + 2);
+		assertEquals(10, plugin.tracker().current().step.n);
+		// Leaving a fight takes a moment, so that the edge does not come and go while the player is still in it.
+		questHelperStep(line, 11);
+		ticks(2);
+		assertTrue(foldedRed());
+		ticks(StepWatch.CERTAIN + 2);
+		assertEquals(11, plugin.tracker().current().step.n);
+		assertNotNull("still the same part", plugin.shown().until);
+		assertFalse("the monk is dead", foldedRed());
+		when(config.folded()).thenReturn(false);
+		assertTrue("the open box is as it was", edge(DANGER));
+
+		// A step of Quest Helper that can be several of ours: its own mark says whether it is a fight.
+		Guide.Thing fight = line.quest.things.stream().filter(t -> t.f).findFirst().get();
+		fight.k = new String[]{StepWatch.key("Made up fight")};
+		line.quest.seen.put(fight.k[0], new int[]{2, 21, 0});
+		Map<String, Object> data = new HashMap<>();
+		data.put("text", "Made up fight");
+		bus.post(new PluginMessage("plannerroute", "questHelperStep", data));
+		ticks(1);
+		assertTrue(foldedRed());
+		plugin.new Actions().pause();
+		ticks(1);
+		assertNotNull(plugin.shown().until);
+		assertFalse("paused", foldedRed());
+	}
+
+	/** On the way to a fight the open box has no red part, only an orange line at the end. The folded one stays calm as well. */
+	@Test
+	public void theJourneyToAFightIsNotRed() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() -> plugin.loadText("{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"name\":\"Test\",\"stops\":["
+			+ "{\"n\":1,\"place\":\"Temple\",\"at\":[3405,3506,0],\"travel\":\"Varrock Teleport\",\"visits\":[{\"quest\":\"Priest in Peril\",\"steps\":\"6-7\"}]}]}"));
+		ticks(1);
+		assertEquals(Line.Kind.TRAVEL, plugin.tracker().current().kind);
+		assertTrue(plugin.shown().next.danger);
+		assertFalse(edge(DANGER));
+		assertFalse(foldedRed());
+		plugin.page(true);
+		assertEquals(Line.Kind.STEP, plugin.tracker().current().kind);
+		assertTrue(foldedRed());
 	}
 
 	/** Whether the box has a level line of this colour, longer than any letter. */
@@ -2878,7 +3112,7 @@ public class PluginTest
 		questHelperSays("A Tail of Two Cats");
 		ticks(3);
 		assertTrue(plugin.shown().lead.helper);
-		assertTrue(words(), words().contains("Burthorpe to start A Tail of Two Cats") && words().contains("Quest Helper: A Tail of Two Cats"));
+		assertTrue(words(), words().replaceAll("\\s+", " ").contains("Burthorpe to start A Tail of Two Cats") && words().startsWith("A Tail of"));
 		sameWords("the journey to a quest");
 		picture("journey");
 		Line start = plugin.tracker().target();

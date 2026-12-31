@@ -78,6 +78,8 @@ import org.junit.Test;
 public class SwitchTest
 {
 	private static final int CALM = 0x1e462d;
+	/** The Stuck button: it works, and keeps to the background. */
+	private static final int QUIET = 0x3e3e3e;
 	private static final int BRIGHT = 0xc8961e;
 	private static final int GREY = 0x303030;
 
@@ -290,7 +292,7 @@ public class SwitchTest
 
 	private static JButton find(java.awt.Container in)
 	{
-		return find(in, StepOverlay.SWITCH);
+		return find(in, StepOverlay.SWITCH) != null ? find(in, StepOverlay.SWITCH) : find(in, StepOverlay.STUCK);
 	}
 
 	private static JButton find(java.awt.Container in, String words)
@@ -318,8 +320,9 @@ public class SwitchTest
 	}
 
 	/** Move the mouse to a button of the box and press it with this mouse button. @return whether the click was kept from the game */
-	private boolean click(String name, int button)
+	private boolean click(String wanted, int button)
 	{
+		String name = main(wanted);
 		StepOverlay overlay = plugin.box();
 		Graphics2D g = paper(new BufferedImage(260, 420, BufferedImage.TYPE_INT_ARGB));
 		MenuEntry walk = mock(MenuEntry.class);
@@ -328,13 +331,24 @@ public class SwitchTest
 		when(menu.getMenuEntries()).thenReturn(new MenuEntry[]{walk});
 		when(client.getMenu()).thenReturn(menu);
 		overlay.render(g);
+		overlay.render(g);
 		Rectangle b = overlay.buttons().button(name);
+		for (ButtonRow r : overlay.more())
+		{
+			b = b == null ? r.button(name) : b;
+		}
 		when(client.getMouseCanvasPosition()).thenReturn(new net.runelite.api.Point((int) b.getCenterX(), (int) b.getCenterY()));
 		overlay.render(g);
 		boolean taken = overlay.mouse.mousePressed(new MouseEvent(new JPanel(), MouseEvent.MOUSE_PRESSED, 0, 0, (int) b.getCenterX(), (int) b.getCenterY(), 1, false, button)).isConsumed();
 		when(client.getMouseCanvasPosition()).thenReturn(null);
 		overlay.render(g);
 		return taken;
+	}
+
+	/** Switch and Stuck are one button: its name at this moment. */
+	private String main(String name)
+	{
+		return name.equals(StepOverlay.SWITCH) ? plugin.shown().toSwitch.label() : name;
 	}
 
 	/** Sets the clock to where the pulse of the button is at its brightest. */
@@ -355,7 +369,7 @@ public class SwitchTest
 		Graphics2D g = paper(image);
 		plugin.box().render(g);
 		plugin.box().render(g);
-		Rectangle b = plugin.box().buttons().button(name);
+		Rectangle b = plugin.box().buttons().button(main(name));
 		return image.getRGB(b.x + 2, b.y + 2) & 0xffffff;
 	}
 
@@ -472,7 +486,7 @@ public class SwitchTest
 		assertEquals("with its page, as this part begins", 1, pages);
 		assertTrue(plugin.shown().lead.told);
 		assertEquals("there to press all the same", "Rune Mysteries", plugin.shown().toSwitch.quest);
-		assertEquals(CALM, face(StepOverlay.SWITCH));
+		assertEquals(QUIET, face(StepOverlay.SWITCH));
 		plugin.new Actions().done();
 		for (int i = 0; i < 40; i++)
 		{
@@ -487,28 +501,30 @@ public class SwitchTest
 		// The button: left of the arrows, in the same row, of the same size.
 		StepOverlay overlay = plugin.box();
 		overlay.render(paper(new BufferedImage(260, 420, BufferedImage.TYPE_INT_ARGB)));
-		Rectangle to = overlay.buttons().button(StepOverlay.SWITCH);
+		Rectangle to = overlay.buttons().button(main(StepOverlay.SWITCH));
 		Rectangle back = overlay.buttons().button(StepOverlay.BACK);
 		Rectangle forward = overlay.buttons().button(StepOverlay.FORWARD);
 		assertTrue("Switch, back, forward", to.getMaxX() < back.x && back.getMaxX() < forward.x);
 		assertEquals("in one row", back.y, to.y);
 		assertEquals("of one height", back.height, to.height);
-		assertEquals("of one width", back.width, to.width);
+		assertTrue("as wide as its word", to.width > back.width);
 		assertTrue("inside the box", to.x >= 0 && forward.getMaxX() <= 240);
 		JButton side = sideButton();
 		assertTrue(side.isEnabled());
 		assertFalse(sideFlashes());
-		assertEquals("what the mouse reads on it", plugin.lastAsk(), side.getToolTipText(null));
+		assertEquals("Quest Helper is where it should be: the button is for the player's own place", StepOverlay.STUCK, side.getText());
 		picture("switch-calm");
 
 		// Pressed all the same: Quest Helper shows its page again, and is not asked to start the quest anew by anything but that one request.
 		press();
-		assertEquals(3, starts().size());
-		assertEquals(3, pages);
+		ticks(PlannerRoutePlugin.LOOKING);
+		// This game has not begun Rune Mysteries, whatever was ticked: that place is offered, and nothing moves by itself.
+		assertTrue("" + plugin.shown().where.places, plugin.shown().where.places.get(0).startsWith("Rune Mysteries"));
+		assertEquals("Cook's Assistant", plugin.tracker().current().title);
+		assertEquals(2, starts().size());
 		assertTrue(copied.isEmpty());
-		assertNull("it listens: nothing to say", plugin.shown().toSwitch.said);
-		ticks(1);
-		assertTrue(plugin.lastAsk(), plugin.lastAsk().contains("(Switch pressed, with its page): Quest Helper shows Cook's Assistant"));
+		assertTrue(click(StepOverlay.STAY, MouseEvent.BUTTON1));
+		assertEquals("Cook's Assistant", plugin.tracker().current().title);
 	}
 
 	/** While the mouse is on the button, a few words beside it say where a press goes and what was asked last. */
@@ -529,13 +545,13 @@ public class SwitchTest
 		overlay.render(g);
 		TooltipManager tips = injector.getInstance(TooltipManager.class);
 		assertTrue("nothing while the mouse is elsewhere", tips.getTooltips().isEmpty());
-		Rectangle b = overlay.buttons().button(StepOverlay.SWITCH);
+		Rectangle b = overlay.buttons().button(main(StepOverlay.SWITCH));
 		when(client.getMouseCanvasPosition()).thenReturn(new net.runelite.api.Point((int) b.getCenterX(), (int) b.getCenterY()));
 		overlay.render(g);
 		overlay.render(g);
 		assertFalse(tips.getTooltips().isEmpty());
 		String tip = tips.getTooltips().get(tips.getTooltips().size() - 1).getText();
-		assertTrue(tip, tip.startsWith("Quest Helper goes to Rune Mysteries</br>Asked for Rune Mysteries ") && tip.contains("Quest Helper shows Rune Mysteries") && tip.endsWith("</br>Right click: copy the last requests"));
+		assertTrue(tip, tip.startsWith("Is the plan not where you are?</br>Press to look where you are in your quests</br>Asked for Rune Mysteries ") && tip.contains("Quest Helper shows Rune Mysteries") && tip.endsWith("</br>Right click: copy the last requests"));
 	}
 
 	/**
@@ -597,7 +613,7 @@ public class SwitchTest
 		assertNull(plugin.shown().toSwitch.said);
 		ticks(1);
 		assertTrue(plugin.shown().lead.told);
-		assertEquals("the words in the box never changed", before, words());
+		assertEquals("the words in the box never changed", before.replace(StepOverlay.SWITCH, StepOverlay.STUCK), words());
 		assertTrue(plugin.lastAsk(), plugin.lastAsk().contains("(Switch pressed, with its page): Quest Helper shows Rune Mysteries"));
 		for (int i = 0; i < 30; i++)
 		{
@@ -686,8 +702,8 @@ public class SwitchTest
 		assertEquals(Shown.COPIED, s.toSwitch.said);
 		assertNull("the press counts as: the player has it open", s.lead.open);
 		assertFalse(s.toSwitch.flash);
-		assertTrue(words(), words().contains("Name copied. Paste it in Quest Helper's search.") && words().contains("Quest Helper: Rune Mysteries") && !words().contains(Shown.OPEN));
-		assertEquals(CALM, face(StepOverlay.SWITCH));
+		assertTrue(words(), words().contains("Name copied. Paste it in Quest Helper's search.") && words().startsWith("Rune Mysteries") && !words().contains(Shown.OPEN));
+		assertEquals(QUIET, face(StepOverlay.SWITCH));
 		picture("switch-copied");
 		ticks(PlannerRoutePlugin.SAID_TICKS - 1);
 		assertEquals("for some seconds", Shown.COPIED, plugin.shown().toSwitch.said);
@@ -716,41 +732,157 @@ public class SwitchTest
 		assertTrue(plugin.shown().toSwitch.flash);
 	}
 
-	/** Nothing to switch to: the button is grey, and a press only says why. The click is kept from the game all the same. */
+	/** Without Quest Helper there is nothing to switch to. The button is there all the same, and looks where the player is. */
 	@Test
-	public void isGreyWhenThereIsNothingToSwitchTo() throws Exception
+	public void looksWhereThePlayerIsWithoutQuestHelper() throws Exception
 	{
 		install("Shortest Path");
 		load(visit("Rune Mysteries", "1-4"));
 		ticks(3);
 		assertNull(plugin.shown().toSwitch.quest);
 		assertFalse(plugin.shown().toSwitch.flash);
-		assertEquals(GREY, face(StepOverlay.SWITCH));
-		assertFalse(sideButton().isEnabled());
+		assertEquals(StepOverlay.STUCK, plugin.shown().toSwitch.label());
+		assertEquals(QUIET, face(StepOverlay.SWITCH));
+		assertTrue(sideButton().isEnabled());
 		press();
+		assertEquals(PlannerRoutePlugin.LOOKS, plugin.shown().toSwitch.said);
+		ticks(20);
 		assertTrue(starts().isEmpty());
 		assertTrue(copied.isEmpty());
-		assertEquals("Quest Helper is not installed or is switched off.", plugin.shown().toSwitch.said);
-		assertTrue(words(), words().contains("Quest Helper is not installed or is switched off."));
-		picture("switch-grey");
-		ticks(PlannerRoutePlugin.SAID_TICKS);
-		assertNull(plugin.shown().toSwitch.said);
+	}
 
-		// Quest Helper is there, but the player chose our own steps.
-		when(config.guiding()).thenReturn(PlannerRouteConfig.Guiding.OWN);
+	private void at(String quest, int step)
+	{
+		Line l = plugin.tracker().current();
+		assertEquals(quest + " " + step, l.title + " " + (l.step == null ? "" : l.step.n));
+	}
+
+	private int line(String quest, int step)
+	{
+		List<Line> lines = plugin.tracker().route.lines;
+		for (int i = 0; i < lines.size(); i++)
+		{
+			if (lines.get(i).title.equals(quest) && lines.get(i).step != null && lines.get(i).step.n == step)
+			{
+				return i;
+			}
+		}
+		throw new AssertionError(quest + " " + step);
+	}
+
+	/** The player went on with one quest, and the plan was turned to another: a press goes to the one that moved, and Undo takes it back. */
+	@Test
+	public void stuckGoesToTheQuestThatMovedLast() throws Exception
+	{
+		listens = true;
 		install("Quest Helper");
-		ticks(Conductor.SETTLE + Conductor.UNHEARD + 2);
-		assertNull(plugin.shown().toSwitch.quest);
-		assertEquals(GREY, face(StepOverlay.SWITCH));
+		load(visit("Rune Mysteries", "1-4"), visit("Dragon Slayer I", "1-4"), visit("Sheep Shearer", "1"));
+		ticks(20);
+		numbers.put(RUNE_MYSTERIES, 1);
+		bus.post(new net.runelite.api.events.VarbitChanged());
+		ticks(12);
+		int was = plugin.tracker().position();
+		assertEquals("Rune Mysteries", plugin.tracker().current().title);
+		plugin.new Actions().jump(line("Dragon Slayer I", 2));
+		ticks(3);
+		at("Dragon Slayer I", 2);
 		press();
-		assertEquals("Quest Helper is not asked: our own steps are chosen in the settings.", plugin.shown().toSwitch.said);
-		assertTrue(starts().isEmpty());
-
-		// With Quest Helper as the guide there is something to switch to.
-		when(config.guiding()).thenReturn(PlannerRouteConfig.Guiding.AUTO);
+		assertEquals(PlannerRoutePlugin.LOOKS, plugin.shown().toSwitch.said);
+		for (int i = 1; i < PlannerRoutePlugin.LOOKING; i++)
+		{
+			ticks(1);
+			at("Dragon Slayer I", 2);
+		}
 		ticks(1);
-		assertEquals("Rune Mysteries", plugin.shown().toSwitch.quest);
-		assertTrue(sideButton().isEnabled());
+		assertEquals("Rune Mysteries", plugin.tracker().current().title);
+		assertTrue(plugin.tracker().position() >= was);
+		assertTrue("the way back is offered", plugin.shown().where.undo);
+		assertTrue(words(), words().contains("Now at step") && words().contains(StepOverlay.UNDO));
+		picture("stuck-moved");
+		ticks(1);
+		assertEquals("and Quest Helper goes along", "Rune Mysteries", shows);
+		assertTrue(click(StepOverlay.UNDO, MouseEvent.BUTTON1));
+		at("Dragon Slayer I", 2);
+		assertNull(plugin.shown().where.words);
+		ticks(3);
+		at("Dragon Slayer I", 2);
+	}
+
+	/** The game fits more than one place: the plan stays, and the box offers the others. The player's word counts. */
+	@Test
+	public void stuckAsksWhenTheGameDoesNotTell() throws Exception
+	{
+		listens = true;
+		install("Quest Helper");
+		numbers.put(RUNE_MYSTERIES, 1);
+		load(visit("Rune Mysteries", "1-4"), visit("Dragon Slayer I", "1-4"), visit("Sheep Shearer", "1"));
+		ticks(20);
+		plugin.new Actions().jump(line("Dragon Slayer I", 2));
+		ticks(2);
+		press();
+		ticks(PlannerRoutePlugin.LOOKING);
+		at("Dragon Slayer I", 2);
+		Shown.Where asks = plugin.shown().where;
+		assertFalse("" + asks.words, asks.places.isEmpty());
+		assertTrue(asks.places.toString(), asks.places.stream().anyMatch(p -> p.startsWith("Rune Mysteries, step ")));
+		assertTrue(asks.places.size() <= Stuck.MOST);
+		assertTrue(words(), words().contains(StepOverlay.STAY) && words().contains(StepOverlay.HERE) && !words().contains("#"));
+		picture("stuck-asks");
+		when(config.folded()).thenReturn(true);
+		assertTrue("also in one line", words().contains(StepOverlay.HERE));
+		picture("stuck-asks-folded");
+		when(config.folded()).thenReturn(false);
+
+		assertTrue(click(StepOverlay.STAY, MouseEvent.BUTTON1));
+		at("Dragon Slayer I", 2);
+		assertTrue(plugin.shown().where.places.isEmpty());
+
+		press();
+		ticks(PlannerRoutePlugin.LOOKING);
+		asks = plugin.shown().where;
+		int i = 0;
+		while (!asks.places.get(i).startsWith("Rune Mysteries"))
+		{
+			i++;
+		}
+		assertTrue(click(StepOverlay.HERE + "#" + i, MouseEvent.BUTTON1));
+		assertEquals("Rune Mysteries", plugin.tracker().current().title);
+		assertTrue(plugin.shown().where.undo);
+		ticks(PlannerRoutePlugin.UNDOING + 1);
+		assertNull("not for ever", plugin.shown().where.words);
+		assertEquals("Rune Mysteries", plugin.tracker().current().title);
+	}
+
+	/** The arrow forward again and again says that the plan is behind the player: the button draws the eye, but not in a fight. */
+	@Test
+	public void stuckGlowsAfterManyStepsOn() throws Exception
+	{
+		listens = true;
+		install("Quest Helper");
+		load(visit("Dragon Slayer I", "1-28"));
+		ticks(Conductor.SETTLE + 3);
+		assertFalse(plugin.shown().toSwitch.flash);
+		plugin.page(true);
+		time += 5000;
+		plugin.page(true);
+		time += 5000;
+		plugin.page(true);
+		ticks(1);
+		assertFalse("slowly: only looking", plugin.shown().toSwitch.flash);
+		plugin.page(true);
+		plugin.page(true);
+		plugin.page(true);
+		ticks(1);
+		assertTrue(plugin.shown().toSwitch.flash && plugin.shown().toSwitch.stuck);
+		when(me.getHealthScale()).thenReturn(30);
+		ticks(1);
+		assertFalse("never in a fight", plugin.shown().toSwitch.flash);
+		when(me.getHealthScale()).thenReturn(-1);
+		ticks(1);
+		assertTrue(plugin.shown().toSwitch.flash);
+		press();
+		ticks(PlannerRoutePlugin.LOOKING + 1);
+		assertFalse("looked: calm", plugin.shown().toSwitch.flash);
 	}
 
 	/**
@@ -900,7 +1032,8 @@ public class SwitchTest
 		assertNull("our own doing: the route does not wait", plugin.shown().lead.chosen);
 		assertFalse(words(), words().contains(Shown.LOOKS));
 		assertNull("nothing to switch to", plugin.shown().toSwitch.quest);
-		assertEquals(GREY, face(StepOverlay.SWITCH));
+		assertEquals(StepOverlay.STUCK, plugin.shown().toSwitch.label());
+		assertEquals(QUIET, face(StepOverlay.SWITCH));
 		assertTrue(plugin.lastAsk(), plugin.lastAsk().startsWith("Asked to close Rune Mysteries ") && plugin.lastAsk().endsWith(" (by itself): Quest Helper shows no quest"));
 		ticks(3 * Conductor.SLOW);
 		assertEquals("asked once", 1, stops().size());

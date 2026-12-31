@@ -76,9 +76,9 @@ class TestData
 			return "";
 		}
 		java.util.List<String> out = new java.util.ArrayList<>();
-		out.add(s.number + ": " + s.title);
-		out.add("of " + s.stops);
+		out.add(s.heading);
 		out.add(s.place);
+		out.add(s.number);
 		if (s.toSwitch.said != null)
 		{
 			out.add(s.toSwitch.said);
@@ -105,11 +105,18 @@ class TestData
 				out.add(Shown.OPEN + s.lead.open);
 				out.add(s.openHow());
 			}
-			else if (s.lead.quest != null && s.lead.chosen == null)
+			else if (s.namesHelper())
 			{
 				out.add(Shown.HELPER + s.lead.quest);
 			}
-			out.add("Until: " + Shown.cut(s.until, StepOverlay.LONGEST_UNTIL));
+			if (s.now != null)
+			{
+				out.add(Shown.NOW + Shown.cut(s.now, StepOverlay.LONGEST_NOW));
+			}
+			if (!s.last())
+			{
+				out.add("Until: " + Shown.cut(s.until, StepOverlay.LONGEST_UNTIL));
+			}
 			if (s.lead.probablyOver)
 			{
 				out.add(StepOverlay.PROBABLY);
@@ -160,14 +167,19 @@ class TestData
 		{
 			out.add(s.way);
 		}
-		if (!s.needs.isEmpty())
+		java.util.List<Shown.Need> needs = s.lacking(bankSeen);
+		if (!needs.isEmpty())
 		{
 			out.add(s.itemsHeading());
-			s.needs.stream().limit(StepOverlay.MOST_ITEMS).forEach(n -> out.add(n.label() + " " + n.state(bankSeen)));
-			if (s.needs.size() > StepOverlay.MOST_ITEMS)
-			{
-				out.add("and " + (s.needs.size() - StepOverlay.MOST_ITEMS) + " more, see the side panel");
-			}
+			needs.stream().limit(StepOverlay.MOST_ITEMS).forEach(n -> out.add(n.label() + " " + n.state(bankSeen)));
+		}
+		if (s.have(bankSeen) != null)
+		{
+			out.add(s.have(bankSeen));
+		}
+		if (needs.size() > StepOverlay.MOST_ITEMS)
+		{
+			out.add("and " + (needs.size() - StepOverlay.MOST_ITEMS) + " more, see the side panel");
 		}
 		int answers = s.lead.helper || s.until != null ? 0 : s.answers.size();
 		s.answers.stream().limit(Math.min(StepOverlay.MOST_ANSWERS, answers)).forEach(a -> out.add("Answer " + a));
@@ -176,29 +188,9 @@ class TestData
 			out.add("and more answers, see the side panel");
 		}
 		Next n = s.next;
-		if (n != null && n.danger)
+		if (n != null)
 		{
-			out.add(n.fight ? "Next: a fight" : "Next: monsters around");
-			if (n.way != null)
-			{
-				out.add(n.way + ", then:");
-			}
-			if (!n.action.isEmpty())
-			{
-				out.add(n.action);
-			}
-			if (n.foes != null)
-			{
-				out.add(n.foes);
-			}
-		}
-		else if (n != null)
-		{
-			out.add("Next: " + n.action);
-		}
-		if (n != null && n.items() != null)
-		{
-			out.add((n.stop ? "Bring next: " : "Needs: ") + n.items());
+			out.add("Next: " + n.line());
 		}
 		return String.join("\n", out);
 	}

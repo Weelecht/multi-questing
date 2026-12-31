@@ -496,6 +496,67 @@ public class TeleportItemsTest
 	}
 
 	/** A picture of the transport part and of what to take along, with the lines the box uses. */
+	private static final int BOOK = 21760;
+	private static final int BOOK_OF_THE_DEAD = 25818;
+	private static final int JUBILATION = 21768;
+	private static final int JUBILATION_IN = 7801;
+	private static final int HEARSAY_IN = 6359;
+	private static final int BOOK_CHARGES = 6035;
+	private static final String LOVAKENGJ = "Kharedst's memoirs: Jewellery of Jubilation (Lovakengj)";
+	private static final String SHAYZIEN = "Kharedst's memoirs: History and Hearsay (Shayzien)";
+
+	@Test
+	public void theBookSaysHowManyChargesAreLeft()
+	{
+		facts.numbers.put(-JUBILATION_IN, 1);
+		facts.numbers.put(-HEARSAY_IN, 1);
+		facts.numbers.put(-BOOK_CHARGES, 40);
+		box(LOVAKENGJ, SHAYZIEN);
+		game.inventory(BOOK, 1);
+		assertEquals("ready", word(0));
+		facts.numbers.put(-BOOK_CHARGES, 2);
+		game.inventory(BOOK_OF_THE_DEAD, 1);
+		assertEquals("the same teleports after A Kingdom Divided", "ready, 2 left", word(0));
+		assertEquals("ready, last charge", word(1));
+		facts.numbers.put(-BOOK_CHARGES, 1);
+		game.inventory(BOOK, 1);
+		assertEquals("no charges", word(1));
+		game.inventory().bank(BOOK, 1);
+		facts.numbers.put(-BOOK_CHARGES, 20);
+		game.tick++;
+		assertEquals("in bank", word(0));
+		assertEquals(Collections.singletonList("1 x Kharedst's memoirs"), marks());
+	}
+
+	@Test
+	public void aPageHasToGoIntoTheBookFirst()
+	{
+		box(LOVAKENGJ);
+		game.inventory(BOOK, 1).bank(JUBILATION, 1);
+		assertEquals("page in bank", word(0));
+		assertEquals("marked in the bank", Collections.singletonList("1 x Jewellery of Jubilation"), marks());
+		assertNull(items.page());
+		game.inventory(BOOK, 1, JUBILATION, 1).bank();
+		assertEquals("its own charges come with it", "add the page", word(0));
+		assertEquals("Use Jewellery of Jubilation on the book: it opens a new teleport.", items.page());
+		facts.numbers.put(-JUBILATION_IN, 1);
+		facts.numbers.put(-BOOK_CHARGES, 20);
+		game.inventory(BOOK, 1);
+		assertEquals("ready", word(0));
+		assertNull(items.page());
+		facts.numbers.clear();
+		game.inventory(BOOK, 1);
+		assertEquals("no page yet", word(0));
+	}
+
+	@Test
+	public void aPageWithoutTheBookNamesTheBookInTheBank()
+	{
+		game.inventory(JUBILATION, 1).bank(BOOK, 1);
+		assertEquals("The page Jewellery of Jubilation goes in Kharedst's memoirs: it is in your bank.", items.page());
+		assertEquals(Collections.singletonList("1 x Kharedst's memoirs"), marks());
+	}
+
 	@Test
 	public void drawsTheBox() throws Exception
 	{

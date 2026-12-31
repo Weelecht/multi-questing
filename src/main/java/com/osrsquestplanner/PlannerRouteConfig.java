@@ -69,6 +69,18 @@ public interface PlannerRouteConfig extends Config
 		return true;
 	}
 
+	@ConfigItem(keyName = "folded", name = "Step on screen in one line", description = "The box shows only the quest and its buttons. The same as the - and + in the box", position = 1, section = show)
+	default boolean folded()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "foldKey", name = "Key to fold the box", description = "Makes the box on screen one line, and opens it again", position = 3)
+	default Keybind foldKey()
+	{
+		return Keybind.NOT_SET;
+	}
+
 	@ConfigItem(keyName = "people", name = "People", description = "Outline the person of this step", position = 2, section = show)
 	default boolean people()
 	{
@@ -132,7 +144,7 @@ public interface PlannerRouteConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "flashSwitch", name = "Flash the Switch button", description = "Let the Switch button pulse slowly while Quest Helper is not on the quest of the route. Never during a fight", position = 4, section = others)
+	@ConfigItem(keyName = "flashSwitch", name = "Flash Switch and Stuck", description = "Let the button pulse slowly while Quest Helper is not on the quest of the route (Switch), or when the plan is probably not where you are (Stuck?). Never during a fight", position = 4, section = others)
 	default boolean flashSwitch()
 	{
 		return true;
@@ -170,6 +182,12 @@ public interface PlannerRouteConfig extends Config
 
 	@ConfigItem(keyName = "bankItems", name = "Items to take", description = "Say in the box ahead of time which items of the coming steps are not with you, up to the next bank.<br>With the bank open they are marked there until you carry them.", position = 17, section = show)
 	default boolean bankItems()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "takeTab", name = "Only what to take in the bank", description = "When you open the bank and the route has something to take out, show only those things.<br>It uses RuneLite's Bank Tags plugin, saves nothing there, and goes once you have everything. It never replaces a tab that is open already.<br>The button beside the bank does the same by hand, also with this switched off", position = 17, section = show)
+	default boolean takeTab()
 	{
 		return true;
 	}

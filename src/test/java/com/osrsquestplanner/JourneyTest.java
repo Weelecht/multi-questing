@@ -197,7 +197,7 @@ public class JourneyTest
 		String box = next();
 		assertEquals(Line.Kind.TRAVEL, tracker.goal().kind);
 		assertTrue(box, box.contains("Go to Unferth in Burthorpe to start " + CATS + ": " + BY_NECKLACE + "."));
-		assertTrue("named in the box at once: " + box, box.contains("Quest Helper: " + CATS));
+		assertTrue("named in the box at once: " + box, box.startsWith(CATS + "\n"));
 		Line part = tracker.part();
 		assertSame("the journey belongs to the part of the quest it leads to", tracker.target(), part);
 		tick();
@@ -205,7 +205,7 @@ public class JourneyTest
 		box = ticks(3);
 		assertTrue(lead.helper && lead.told);
 		assertFalse("no marks of ours on the way", shown.ours());
-		assertEquals("one line names it", 1, box.split("Quest Helper: ", -1).length - 1);
+		assertEquals("the top names it, and no second line", 0, box.split("Quest Helper: ", -1).length - 1);
 		int requests = asked.size();
 		String journey = box;
 		// Arriving: the game shows that the journey is over.
@@ -216,7 +216,7 @@ public class JourneyTest
 		assertSame("arriving begins nothing new", part, tracker.part());
 		assertEquals("not asked again", requests, asked.size());
 		assertNotNull("the part of the quest, as always", shown.until);
-		assertTrue(box, box.contains("Quest Helper: " + CATS));
+		assertTrue(box, box.startsWith(CATS + "\n"));
 		assertEquals("the journey's box, then the part's, and nothing in between", Arrays.asList(journey, box), boxes.subList(boxes.size() - 2, boxes.size()));
 	}
 
@@ -321,7 +321,7 @@ public class JourneyTest
 		assertEquals(CATS, conductor.press());
 		box = ticks(1);
 		assertFalse("pressed: " + box, box.contains(Shown.OPEN));
-		assertTrue(box, box.contains("Quest Helper: " + CATS));
+		assertTrue(box, box.startsWith(CATS + "\n"));
 	}
 
 	@Test
@@ -343,7 +343,7 @@ public class JourneyTest
 				}
 				assertTrue(m[0] + ": Quest Helper leads from the first tick", lead.helper);
 				assertNotNull(m[0] + ": the part of the plan, not a step of ours", shown.until);
-				assertTrue(box, box.contains("Quest Helper: " + m[1] + "\n"));
+				assertTrue(box, box.startsWith(m[1] + "\n") || box.contains("Quest Helper: " + m[1] + "\n"));
 			}
 			assertEquals(m[0] + ": asked by the name that Quest Helper answers to", m[1] == null ? Collections.emptyList() : Collections.singletonList(m[1]), asked);
 			assertEquals(m[0] + ": one box", 1, boxes.size());
@@ -482,8 +482,8 @@ public class JourneyTest
 			next();
 			assertNull("the end of the route", shown);
 			assertEquals(String.join("\n---\n", boxes), 4, boxes.size());
-			assertTrue(boxes.get(0), boxes.get(0).contains("Quest Helper: Rune Mysteries\nUntil: "));
-			assertTrue(boxes.get(1), boxes.get(1).contains(": Vale Totems (miniquest)") && boxes.get(1).contains("Quest Helper: Vale Totems\nUntil: "));
+			assertTrue(boxes.get(0), boxes.get(0).startsWith("Rune Mysteries\n") && boxes.get(0).contains("\nUntil: "));
+			assertTrue(boxes.get(1), boxes.get(1).contains("Vale Totems (miniquest)") && boxes.get(1).contains("Quest Helper: Vale Totems\nUntil: "));
 			assertTrue(boxes.get(2), boxes.get(2).contains("Task KE1\n" + (known ? "Quest Helper: " + DIARY : ALSO)));
 			assertEquals("", boxes.get(3));
 			assertTrue("each from its first tick to its last: " + stayed, stayed.get(0) > 8 && stayed.get(1) > 8 && stayed.get(2) > 8);

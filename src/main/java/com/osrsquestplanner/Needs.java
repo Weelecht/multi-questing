@@ -3,7 +3,9 @@ package com.osrsquestplanner;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 
 /**
@@ -25,6 +27,12 @@ final class Needs
 		int owned(int[] ids);
 
 		boolean bankSeen();
+
+		/** Null: only the tablet itself counts for a teleport. */
+		default Spells spells()
+		{
+			return null;
+		}
 	}
 
 	static Have have(Bag b)
@@ -47,6 +55,12 @@ final class Needs
 			public boolean bankSeen()
 			{
 				return b.bankSeen();
+			}
+
+			@Override
+			public Spells spells()
+			{
+				return b.spells;
 			}
 		};
 	}
@@ -71,6 +85,12 @@ final class Needs
 			public boolean bankSeen()
 			{
 				return f.bankSeen();
+			}
+
+			@Override
+			public Spells spells()
+			{
+				return f.spells();
 			}
 		};
 	}
@@ -142,6 +162,8 @@ final class Needs
 		boolean soft;
 		/** For a teleport on the way. TeleportItems says whether a teleport is ready and marks its runes: we only list it at its bank step. */
 		boolean teleport;
+		/** The spell in place of a tablet, with its runes with the player: ready, and no item to look for. */
+		boolean cast;
 		boolean worn;
 		/** Carried or worn now. */
 		int with;
@@ -375,7 +397,7 @@ final class Needs
 						continue;
 					}
 					// Not when what is named is only one way of several to make it: then nobody knows what it will be made from.
-					if (!t.inQuest(i) && !l.guess)
+					if ((!t.inQuest(i) || l.home) && !l.guess)
 					{
 						for (Line.Use u : l.uses)
 						{
@@ -461,10 +483,17 @@ final class Needs
 		void plan(List<Row> rows, BankVisit visit, int first, int end, boolean passed, int from)
 		{
 			int here = r.file.stops.get(r.lines.get(from).stop).n;
+			Map<BankVisit.Item, Spells.Cast> spells = passed ? Collections.emptyMap() : spells(rows, visit, first, end);
 			for (BankVisit.Item it : visit.take)
 			{
 				if (coins(it.item, it.ids) || !needed(it, first, end))
 				{
+					continue;
+				}
+				Spells.Cast spell = spells.get(it);
+				if (spell != null)
+				{
+					cast(rows, it, spell);
 					continue;
 				}
 				// What went into something that is made already is not taken out again.
@@ -520,6 +549,88 @@ final class Needs
 				look(row);
 				rows.add(row);
 			}
+		}
+
+		/** The tablets of this list that the player does not carry and does not need, because the runes for the spell are there. */
+		private Map<BankVisit.Item, Spells.Cast> spells(List<Row> rows, BankVisit visit, int first, int end)
+		{
+			Spells s = have.spells();
+			List<BankVisit.Item> tablets = new ArrayList<>();
+			List<Spells.Want> wants = new ArrayList<>();
+			for (BankVisit.Item it : visit.take)
+			{
+				String name = s == null || !it.teleport ? null : Spells.teleport(it.item);
+				if (name == null || !needed(it, first, end) || (it.ids.length > 0 && have.carried(it.ids) >= it.quantity))
+				{
+					continue;
+				}
+				int times = 0;
+				for (int i = first; i < end && i < r.lines.size(); i++)
+				{
+					Line l = r.lines.get(i);
+					if (l.kind == Line.Kind.TRAVEL && t.tick(i) == Tracker.Tick.OPEN)
+					{
+						RouteFile.Stop stop = r.file.stops.get(l.stop);
+						times += same(name, stop.travel) || (stop.board != null && same(name, stop.board.teleport)) ? 1 : 0;
+					}
+				}
+				tablets.add(it);
+				wants.add(new Spells.Want(it.item, Math.max(times, it.quantity)));
+			}
+			if (tablets.isEmpty())
+			{
+				return Collections.emptyMap();
+			}
+			Map<BankVisit.Item, Spells.Cast> out = new IdentityHashMap<>();
+			List<Spells.Cast> casts = s.casts(wants, rows);
+			for (int i = 0; i < tablets.size(); i++)
+			{
+				if (casts.get(i) != null)
+				{
+					out.put(tablets.get(i), casts.get(i));
+				}
+			}
+			return out;
+		}
+
+		private boolean same(String teleport, String travel)
+		{
+			return travel != null && Teleports.key(travel.split(":")[0]).equals(Teleports.key(teleport));
+		}
+
+		/** The spell in the place of its tablet: one row that is ready, or the runes that are still in the bank. */
+		private void cast(List<Row> rows, BankVisit.Item it, Spells.Cast spell)
+		{
+			if (spell.takes.isEmpty())
+			{
+				Row row = new Row(spell.name, new int[0], 1, -1, it.stop, it.why());
+				row.plan = true;
+				row.teleport = true;
+				row.cast = true;
+				row.state = State.WITH;
+				rows.add(row);
+				return;
+			}
+			spell.takes.forEach((id, n) ->
+			{
+				int[] ids = {id};
+				String name = have.spells().item(id);
+				for (Row old : rows)
+				{
+					if (old.teleport && !old.cast && overlap(old.ids, ids))
+					{
+						// Another teleport asks for the same runes: both amounts are needed. What a step asks for stays a row of its own.
+						old.quantity = Bag.plus(old.quantity, n);
+						look(old);
+						return;
+					}
+				}
+				Row row = new Row(name, ids, Bag.plus(have.carried(ids), n), -1, it.stop, it.why());
+				row.plan = true;
+				row.teleport = true;
+				look(row);
+				rows.add(row);
+			});
 		}
 
 		/** Whether something at the stop of this line that can use the thing up is done already: a step, or for a material something that was made. */
@@ -772,7 +883,13 @@ final class Needs
 			// Nothing comes out of a deposit box: it is done when what the plan puts away there went in, or is not carried at all.
 			return !full;
 		}
-		if (!toTake(true).isEmpty() || full)
+		return !full && taken();
+	}
+
+	/** Whether everything that this bank visit has to give is with the player, whatever they still carry that the plan puts away. Not for a deposit box. */
+	boolean taken()
+	{
+		if (!atBank || visit.box || !toTake(true).isEmpty())
 		{
 			return false;
 		}

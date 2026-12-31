@@ -11,6 +11,7 @@ import java.util.Objects;
 /** Everything to say about the current line, for the box on screen and the side panel. No RuneLite in here. */
 class Shown
 {
+	static final String HOME = "Your own house";
 	static class Need
 	{
 		/** Where a piece of a set is that is not worn; the furthest away comes first. */
@@ -53,7 +54,7 @@ class Shown
 		/** One thing of a bank visit's list. */
 		Need(Needs.Row row, Bag bag)
 		{
-			this(row.name, row.quantity, false, false, row.ids, bag);
+			this(row.name, row.quantity, false, false, false, row.ids, bag, row.cast);
 			note = row.why.isEmpty() ? null : row.why;
 		}
 
@@ -71,16 +72,22 @@ class Shown
 
 		private Need(String name, int quantity, boolean maybe, boolean here, boolean toWear, int[] ids, Bag bag)
 		{
+			this(name, quantity, maybe, here, toWear, ids, bag, false);
+		}
+
+		/** ready: it is there whatever the item numbers say, as the runes of a spell are. */
+		private Need(String name, int quantity, boolean maybe, boolean here, boolean toWear, int[] ids, Bag bag, boolean ready)
+		{
 			this.name = name;
 			this.quantity = quantity;
 			this.maybe = maybe;
 			this.here = here;
 			this.toWear = toWear;
 			forWear = toWear;
-			have = bag.have(ids, quantity);
-			owned = bag.owned(ids);
+			have = ready ? Bag.Have.CARRIED : bag.have(ids, quantity);
+			owned = ready ? quantity : bag.owned(ids);
 			worn = bag.worn(ids);
-			known = ids.length > 0;
+			known = ready || ids.length > 0;
 			pieces = Collections.emptyList();
 		}
 
@@ -382,7 +389,38 @@ class Shown
 		}
 	}
 
-	/** The Switch button of the box and the side panel, as the plugin sees it at this moment. */
+	/** What the Stuck button has found out, for the box: places to choose from, or a move that can be taken back. See Stuck. */
+	static class Where
+	{
+		static final Where NONE = new Where(null, Collections.emptyList(), false, Collections.emptyList());
+
+		/** Over the places, or beside the button that takes a move back; null for nothing. */
+		final String words;
+		/** The places, such as "Monkey Madness I, step 7". */
+		final List<String> places;
+		/** What to do there, for the words beside the mouse. */
+		final List<String> tips;
+		/** The plan was moved, and one press takes that back. */
+		final boolean undo;
+
+		Where(String words, List<String> places, boolean undo, List<String> tips)
+		{
+			this.words = words;
+			this.places = places;
+			this.undo = undo;
+			this.tips = tips;
+		}
+
+		boolean same(Where o)
+		{
+			return undo == o.undo && Objects.equals(words, o.words) && places.equals(o.places);
+		}
+	}
+
+	/**
+	 * The Switch button of the box and the side panel, as the plugin sees it at this moment. It only says Switch while Quest Helper is not
+	 * on the quest of the plan. At all other times it is the Stuck button, which looks where the player is.
+	 */
 	static class Switch
 	{
 		static final Switch NONE = new Switch(null, false, false, null);
@@ -395,18 +433,32 @@ class Shown
 		final boolean flash;
 		/** A word for some seconds after a press, or null. */
 		final String said;
+		/** The button is Stuck now, not Switch. */
+		final boolean stuck;
 
 		Switch(String quest, boolean due, boolean flash, String said)
+		{
+			this(quest, due, flash, said, quest == null || !due);
+		}
+
+		Switch(String quest, boolean due, boolean flash, String said, boolean stuck)
 		{
 			this.quest = quest;
 			this.due = due;
 			this.flash = flash;
 			this.said = said;
+			this.stuck = stuck;
+		}
+
+		/** What the button says. */
+		String label()
+		{
+			return stuck ? StepOverlay.STUCK : StepOverlay.SWITCH;
 		}
 
 		boolean same(Switch o)
 		{
-			return due == o.due && flash == o.flash && Objects.equals(quest, o.quest) && Objects.equals(said, o.said);
+			return due == o.due && flash == o.flash && stuck == o.stuck && Objects.equals(quest, o.quest) && Objects.equals(said, o.said);
 		}
 	}
 
@@ -425,6 +477,11 @@ class Shown
 	 * of the quest and stays the same from its first step to its last, wherever our own count of the steps stands inside it.
 	 */
 	final String until;
+	/** What the box is about, for its top line: the title, or on a journey what it leads to. */
+	String heading;
+	/** While Quest Helper guides: the one step to do now, inside this part of the quest. Null when nobody knows. Set by the plugin. */
+	String now;
+	static final String NOW = "Now: ";
 	/** Our rating of the whole quest, 0 to 5, or -1 when there is none for this line. */
 	final int danger;
 	/** The monsters of the step in the box; while Quest Helper guides, of this whole part of the quest. Those to kill come first. */
@@ -433,6 +490,8 @@ class Shown
 	final List<Guide.Foe> allFoes;
 	/** Whether this step is a fight; while Quest Helper guides, whether there is one in this part. */
 	final boolean fight;
+	/** While Quest Helper guides: whether the one step to do now is dangerous, where foes and fight are about the whole part. Set by the plugin. */
+	boolean nowDanger;
 	/** Why the place is not certain, or null. */
 	final String about;
 	/** Which way to go, or null. */
@@ -476,6 +535,10 @@ class Shown
 	boolean atBank;
 	/** The Switch button. Set by the plugin, which knows what Quest Helper said. */
 	Switch toSwitch = Switch.NONE;
+	/** The player has a pet with them that this quest refuses: what to do about it. Else null. Set by the plugin. */
+	String pet;
+	/** What the Stuck button found out. Set by the plugin. */
+	Where where = Where.NONE;
 	/**
 	 * For a Quest Helper that cannot be told: the quest to close there by hand, because the plan does something else now and it would go
 	 * on pointing at the quest. Said once at the change, for a short while. Else null. Set by the plugin.
@@ -623,11 +686,13 @@ class Shown
 			}
 			check = checks.isEmpty() ? null : String.join(", ", checks);
 		}
-		Shown shown = new Shown(lead, l, l.title, stop.n + "." + (start - t.route.firstLine(head.stop) + 1), t.route.file.stops.get(t.route.stops() - 1).n, stop.place + (stop.area.isEmpty() || stop.area.equals(stop.place) ? "" : ", " + stop.area), take != null ? take.words() : l.kind == Line.Kind.TRAVEL ? journey(t, l) : led != null ? led.text : l.text, part && l.kind == Line.Kind.STEP ? t.route.lines.get(end - 1).text : null,
+		Shown shown = new Shown(lead, l, l.title, stop.n + "." + (start - t.route.firstLine(head.stop) + 1), t.route.file.stops.get(t.route.stops() - 1).n, l.home ? HOME : stop.place + (stop.area.isEmpty() || stop.area.equals(stop.place) ? "" : ", " + stop.area), take != null ? take.words() : l.kind == Line.Kind.TRAVEL ? journey(t, l) : led != null ? led.text : l.text, part && l.kind == Line.Kind.STEP ? t.route.lines.get(end - 1).text : null,
 			l.quest == null || l.quest.danger == null ? -1 : l.quest.danger, met, met, fight,
 			spot == null || spot.exact ? null : "The place is approximate" + (spot.near == null || spot.near.isEmpty() ? "." : ": about here, " + spot.near + "."),
 			spot == null ? null : spot.from(here), Collections.unmodifiableList(needs), l.step == null ? Collections.emptyList() : l.step.chat, check,
 			led != null && led != l ? Next.then(l) : Next.of(t, bag, part, theirs, needs));
+		Line goal = l.kind == Line.Kind.TRAVEL ? t.target() : null;
+		shown.heading = goal == null ? l.title : goal.title;
 		shown.ahead = take != null ? take : Needs.NOTHING;
 		// Also the list of something to make, which names what it is made from and with.
 		if (l.kind == Line.Kind.STEP || (l.kind == Line.Kind.PICKUP && !l.guess && !l.uses.isEmpty()))
@@ -678,7 +743,7 @@ class Shown
 	static final String RETURN = "Press Switch to return to the route.";
 	/** While the route is paused, see Conductor.pause. */
 	static final String PAUSED = "The route is paused.";
-	static final String GO_ON = "Side panel: Go on with the route.";
+	static final String GO_ON = "Press Go on in the side panel.";
 	/** Before the name of the quest to close in a Quest Helper that cannot be told, and the line under it. */
 	static final String CLOSE = "Quest Helper: close ";
 	static final String CLOSE_HOW = "Not needed now. The X on its page closes it.";
@@ -709,7 +774,7 @@ class Shown
 		{
 			return null;
 		}
-		return lead.open != null ? OPEN + lead.open : lead.helper && lead.quest != null && lead.chosen == null ? HELPER + lead.quest : null;
+		return lead.open != null ? OPEN + lead.open : lead.helper && namesHelper() ? HELPER + lead.quest : null;
 	}
 
 	static List<Guide.Foe> sorted(Collection<Guide.Foe> foes)
@@ -743,6 +808,57 @@ class Shown
 	List<Guide.Foe> danger()
 	{
 		return hunt != null && hunt.danger ? hunt.foes : foes;
+	}
+
+	/**
+	 * Whether the folded box is red. Never without the red part in the open box. That part stays for a whole part of a quest while Quest
+	 * Helper guides; this is only for the step to do now. Not while the route is paused.
+	 */
+	boolean dangerNow()
+	{
+		return !lead.paused && (fight || !danger().isEmpty()) && (until == null || nowDanger);
+	}
+
+	/** The needs that ask for something: in the bank, missing, or to put on. The others are one line, see have. */
+	List<Need> lacking(boolean bankSeen)
+	{
+		List<Need> out = new ArrayList<>();
+		needs.stream().filter(n -> !HAVE.equals(n.state(bankSeen))).forEach(out::add);
+		return out;
+	}
+
+	/** "Have: Rope, 2 Plank", or null. */
+	String have(boolean bankSeen)
+	{
+		List<String> out = new ArrayList<>();
+		needs.stream().filter(n -> HAVE.equals(n.state(bankSeen))).forEach(n -> out.add(n.label()));
+		return out.isEmpty() ? null : "Have: " + String.join(", ", out.subList(0, Math.min(MOST_HAVE, out.size()))) + (out.size() > MOST_HAVE ? " and " + (out.size() - MOST_HAVE) + " more" : "");
+	}
+
+	private static final String HAVE = "have";
+	private static final int MOST_HAVE = 6;
+
+	/** The step to do now is the last one of this part: then its words are not said twice. */
+	boolean last()
+	{
+		return now != null && until != null && bare(until).startsWith(bare(cut(now, 60)));
+	}
+
+	private static String bare(String s)
+	{
+		return s.toLowerCase().replaceAll("[^a-z0-9 ]", "").trim();
+	}
+
+	/** Who the current step is about, or null: with the place in a colour of its own. */
+	String npc()
+	{
+		return line == null || line.step == null ? null : line.step.npc;
+	}
+
+	/** Quest Helper's name for what it shows, when that is not the title of the box already. */
+	boolean namesHelper()
+	{
+		return lead.quest != null && lead.chosen == null && !lead.quest.equalsIgnoreCase(heading);
 	}
 
 	static final String ITEMS = "Items needed:";
@@ -799,7 +915,7 @@ class Shown
 	/** Whether two of these look the same, apart from the way to go. */
 	boolean same(Shown o)
 	{
-		if (o == null || line != o.line || !toSwitch.same(o.toSwitch) || !Objects.equals(close, o.close) || !text.equals(o.text) || atBank != o.atBank || !said().equals(o.said()) || !goal.same(o.goal) || !Objects.equals(coins, o.coins) || !Objects.equals(until, o.until) || !lead.same(o.lead) || (next == null ? o.next != null : !next.same(o.next)) || needs.size() != o.needs.size())
+		if (o == null || line != o.line || !toSwitch.same(o.toSwitch) || !where.same(o.where) || !Objects.equals(pet, o.pet) || !Objects.equals(close, o.close) || !text.equals(o.text) || atBank != o.atBank || !said().equals(o.said()) || !goal.same(o.goal) || !Objects.equals(coins, o.coins) || !Objects.equals(until, o.until) || !Objects.equals(now, o.now) || !lead.same(o.lead) || (next == null ? o.next != null : !next.same(o.next)) || needs.size() != o.needs.size())
 		{
 			return false;
 		}

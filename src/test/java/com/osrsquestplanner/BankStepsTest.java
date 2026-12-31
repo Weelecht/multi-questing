@@ -640,6 +640,41 @@ public class BankStepsTest
 		assertEquals(Line.Kind.BANK, t.current().kind);
 	}
 
+	// Closing the bank with everything taken ends the visit.
+
+	@Test
+	public void closingTheBankWithEverythingTakenGoesOn()
+	{
+		Tracker t = new Tracker(made());
+		assertEquals(Line.Kind.BANK, t.current().kind);
+		TestData.Game g = full();
+		g.bag.put(LOGS, 5);
+		take(g, CLAY, 6);
+		take(g, COPPER, 4);
+		take(g, IRON, 2);
+		take(g, SPADE, 1);
+		take(g, LAW, 2);
+		assertFalse("the dyes are still in the bank", t.leaveBank(g));
+		take(g, BLUE, 1);
+		take(g, ORANGE, 1);
+		t.advance(g);
+		t.advance(g);
+		assertEquals("the logs are to put away: while the bank is open the visit goes on", 0, t.position());
+		assertTrue("closed with the logs in the pack: the player wants to keep them", t.leaveBank(g));
+		assertEquals(Tracker.Tick.DONE, t.tick(0));
+		assertEquals(1, t.position());
+		assertFalse("this line is no bank visit", t.leaveBank(g));
+		// Turned back to it by hand: ticked already, so it is only looked at.
+		t.jump(0);
+		assertFalse(t.leaveBank(g));
+		// Come to it by hand while it is still open: closing the bank ends it as well.
+		Tracker hand = new Tracker(made());
+		hand.jump(1);
+		hand.jump(0);
+		assertTrue(hand.leaveBank(g));
+		assertEquals(1, hand.position());
+	}
+
 	// A deposit box only takes things in.
 
 	@Test

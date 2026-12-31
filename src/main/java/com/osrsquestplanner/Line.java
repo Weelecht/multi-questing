@@ -32,6 +32,8 @@ class Line
 	/** Quest Helper's names for this quest or diary, the one to ask for first. Empty when it has nothing for this line. */
 	List<String> helpers = Collections.emptyList();
 
+	/** For a pickup: the route's own words for it. The lines of a stop are not always in the order of the route file, see Route.atHome. */
+	RouteFile.Pickup pickup;
 	/** For a pickup. */
 	String item;
 	int quantity;
@@ -85,6 +87,8 @@ class Line
 	boolean says;
 	/** A quest at this same stop hands this out itself, and Quest Helper has that quest: it sends the player for it at the right moment. */
 	boolean inQuest;
+	/** Done or made in the player's own house. Where that stands is theirs to choose, so there is no path to it and the box says so. */
+	boolean home;
 	/** A task of an achievement diary. Quest Helper has the diary, but not this one task alone: our own text stays. */
 	boolean diary;
 

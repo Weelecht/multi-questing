@@ -223,8 +223,6 @@ class ShopList
 		for (int s = current.stop; s < r.stops() && s <= current.stop + AHEAD; s++)
 		{
 			boolean later = s > current.stop;
-			List<RouteFile.Pickup> all = r.file.stops.get(s).pickups;
-			int k = 0;
 			for (int i = r.firstLine(s); i < r.endLine(s); i++)
 			{
 				Line l = r.lines.get(i);
@@ -232,9 +230,7 @@ class ShopList
 				{
 					continue;
 				}
-				// Route makes one line for each pickup of a stop, in their order.
-				RouteFile.Pickup p = k < all.size() && all.get(k).item.equals(l.item) && t.tick(i) == Tracker.Tick.OPEN && l.ids.length > 0 ? all.get(k) : null;
-				k++;
+				RouteFile.Pickup p = t.tick(i) == Tracker.Tick.OPEN && l.ids.length > 0 ? l.pickup : null;
 				// An older route does not say how many to own, so buying ahead cannot be counted.
 				// What Quest Helper gets in the quest itself is not bought first.
 				if (p == null || made.needless(l) || t.inQuest(i) || !SHOP.equals(p.how) || (later && (l.stock <= 0 || !here(p, here, shop))))

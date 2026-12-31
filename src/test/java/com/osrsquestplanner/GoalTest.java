@@ -764,7 +764,10 @@ public class GoalTest
 			{
 				continue;
 			}
-			RouteFile.Pickup p = asked.get(lines);
+			// In the plan's order, except what is made in the player's own house: see Route.atHome.
+			RouteFile.Pickup p = file.stops.get(l.stop).pickups.stream().filter(x -> asked.contains(x) && x.item.equals(l.item)).findFirst().orElse(null);
+			assertNotNull(l.text, p);
+			asked.remove(p);
 			lines++;
 			assertEquals(p.item, l.item);
 			String kind = l.make ? "made" : l.gather ? "gathered" : l.title.equals("Buy first") ? "bought" : "picked up or other";

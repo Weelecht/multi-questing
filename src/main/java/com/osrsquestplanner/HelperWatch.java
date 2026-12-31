@@ -19,7 +19,7 @@ class HelperWatch
 	/** What one look gave. */
 	static class Look
 	{
-		static final Look UNKNOWN = new Look(-1, -1, false, 0);
+		static final Look UNKNOWN = new Look(-1, -1, false, 0, -1, null);
 
 		/** Index in the route: every line of this part of the quest before it is done, for certain. -1: not known. */
 		final int line;
@@ -29,9 +29,16 @@ class HelperWatch
 		final boolean probably;
 		/** How many steps Quest Helper can be showing, as far as the game tells; 0 when nothing is known. */
 		final int possible;
+		/** Which step Quest Helper shows, by its own number, or -1 when that is not known. */
+		final int theirs;
+		final String key;
+		/** Index of the line the player is at least at, since Quest Helper left the step before it: never past this part of the quest. -1: no news. */
+		int left = -1;
 
-		Look(int line, int exact, boolean probably, int possible)
+		Look(int line, int exact, boolean probably, int possible, int theirs, String key)
 		{
+			this.theirs = theirs;
+			this.key = key;
 			this.line = line;
 			this.exact = exact;
 			this.probably = probably;
@@ -46,6 +53,12 @@ class HelperWatch
 	private int lineFor;
 	private int exactFor;
 	private int probablyFor;
+	private int theirs = -1;
+	private int theirsFor;
+	/** The last step of ours that Quest Helper was at for certain, its own number for it, and of which quest. */
+	private int was;
+	private int wasTheirs;
+	private String wasQuest;
 
 	HelperWatch(HelperSteps steps)
 	{
@@ -71,7 +84,47 @@ class HelperWatch
 		{
 			sure = -1;
 		}
-		return new Look(sure, exactFor >= STEADY ? exact : -1, probably && probablyFor >= STEADY, now.possible);
+		Look out = new Look(sure, exactFor >= STEADY ? exact : -1, probably && probablyFor >= STEADY, now.possible, now.theirs, now.key);
+		out.left = left(route, at, now, out.exact);
+		return out;
+	}
+
+	/**
+	 * Most steps of Quest Helper have no single partner among ours: "Cross the stepping stones" lies somewhere in our "Navigate to the end
+	 * of the caves". When it was at our step before that and has gone on, that step is done all the same.
+	 */
+	private int left(Route route, int at, Look now, int exactly)
+	{
+		theirsFor = now.theirs == theirs ? theirsFor + 1 : 0;
+		theirs = now.theirs;
+		Line l = at >= 0 && at < route.lines.size() ? route.lines.get(at) : null;
+		if (l == null || l.step == null || l.quest == null || theirs < 0 || theirsFor < STEADY)
+		{
+			return -1;
+		}
+		if (exactly >= 0)
+		{
+			was = route.lines.get(exactly).step.n;
+			wasTheirs = theirs;
+			wasQuest = l.quest.name;
+			return -1;
+		}
+		HelperSteps.Quest q = steps.quest(l.quest.name);
+		boolean saw = l.quest.name.equals(wasQuest);
+		// Not seen at the step before: the player was further from the start. Then its place alone has to say it, for longer.
+		int to = saw ? q.left(now.key, was, wasTheirs, theirs) : theirsFor >= 2 * CERTAIN ? q.left(now.key, l.step.n, Integer.MAX_VALUE, theirs) : 0;
+		int end = route.endOfRun(at);
+		int line = -1;
+		for (int i = at; to > 0 && i < end; i++)
+		{
+			if (route.lines.get(i).step != null && route.lines.get(i).step.n >= to)
+			{
+				line = i;
+				break;
+			}
+		}
+		line = to > 0 && line < 0 ? end - 1 : line;
+		return line > at && (theirsFor >= CERTAIN || route.lines.subList(at, line).stream().noneMatch(Next::dangerous)) ? line : -1;
 	}
 
 	void forget()
@@ -82,6 +135,36 @@ class HelperWatch
 		lineFor = 0;
 		exactFor = 0;
 		probablyFor = 0;
+		theirs = -1;
+		theirsFor = 0;
+		wasQuest = null;
+	}
+
+	/**
+	 * For any quest of the route, also one that Quest Helper does not have open: the first step of ours that can still be to do, by Quest
+	 * Helper's own conditions. Every step before it is done, for certain. 0 when that is not known. The same rule as in now().
+	 */
+	int behind(Guide.Quest quest, Facts facts)
+	{
+		HelperSteps.Quest q = steps == null || quest == null || (quest.varbit == null && quest.varp == null) ? null : steps.quest(quest.name);
+		int number = q == null ? 0 : QuestProgress.number(quest, facts);
+		if (number <= 0)
+		{
+			return 0;
+		}
+		Set<Integer> proven = Reckon.showing(q, number, facts, true);
+		Set<Integer> shown = proven == null ? null : Reckon.showing(q, number, facts, false);
+		if (shown == null || proven.isEmpty())
+		{
+			return 0;
+		}
+		String key = q.key(number);
+		int first = Integer.MAX_VALUE;
+		for (int c : proven)
+		{
+			first = Math.min(first, q.first(key, c, shown.contains(c) ? HelperSteps.CERTAIN : HelperSteps.RANGE));
+		}
+		return first == Integer.MAX_VALUE ? 0 : Math.max(0, first);
 	}
 
 	/** What this moment says by itself. */
@@ -110,7 +193,7 @@ class HelperWatch
 			if (!proven.contains(theirs))
 			{
 				// Quest Helper shows something that we cannot account for: then we do not understand it well enough here to conclude anything.
-				return new Look(-1, -1, false, proven.size());
+				return new Look(-1, -1, false, proven.size(), -1, null);
 			}
 			first = q.first(key, theirs, HelperSteps.CERTAIN);
 			about = q.first(key, theirs, HelperSteps.RANGE);
@@ -159,6 +242,6 @@ class HelperWatch
 				exact = i;
 			}
 		}
-		return new Look(line, exact, line < end && about > last && last > 0, proven.size());
+		return new Look(line, exact, line < end && about > last && last > 0, proven.size(), theirs, key);
 	}
 }

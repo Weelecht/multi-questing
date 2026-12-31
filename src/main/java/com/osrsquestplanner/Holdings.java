@@ -97,7 +97,7 @@ final class Holdings
 		{
 			ItemComposition c = items.getItemComposition(id);
 			return c == null || c.getName() == null || c.getName().isEmpty() || "null".equals(c.getName()) ? null : c.getName();
-		}, config::putAway, config::putAwayOwn, RoomTable.load(gson), new Teleports(gson));
+		}, () -> config.putAway() && plugin.follows(), config::putAwayOwn, RoomTable.load(gson), new Teleports(gson));
 		this.overlays = overlays;
 		this.frames = frames;
 		this.note = note;

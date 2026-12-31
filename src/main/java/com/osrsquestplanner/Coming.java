@@ -546,15 +546,9 @@ final class Coming
 		return out;
 	}
 
-	/** The route's own words for something to get: a route has one line for each, in the same order. */
+	/** The route's own words for something to get. */
 	static RouteFile.Pickup pickup(Route route, Line l)
 	{
-		int n = 0;
-		for (int i = route.firstLine(l.stop); i < route.endLine(l.stop) && route.lines.get(i) != l; i++)
-		{
-			n += route.lines.get(i).kind == Line.Kind.PICKUP ? 1 : 0;
-		}
-		List<RouteFile.Pickup> all = route.stop(l).pickups;
-		return n < all.size() ? all.get(n) : null;
+		return l.pickup;
 	}
 }

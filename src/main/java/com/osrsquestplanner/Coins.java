@@ -133,7 +133,6 @@ final class Coins
 			int first = r.firstLine(s);
 			int last = Math.min(end, r.endLine(s) - 1);
 			boolean open = false;
-			int k = 0;
 			for (int i = first; i <= last; i++)
 			{
 				Line l = r.lines.get(i);
@@ -143,9 +142,7 @@ final class Coins
 				{
 					continue;
 				}
-				// Route makes one line for each pickup of a stop, in their order.
-				RouteFile.Pickup p = k < stop.pickups.size() && stop.pickups.get(k).item.equals(l.item) ? stop.pickups.get(k) : null;
-				k++;
+				RouteFile.Pickup p = l.pickup;
 				if (!todo || p == null || !SHOP.equals(p.how) || made.needless(l))
 				{
 					continue;

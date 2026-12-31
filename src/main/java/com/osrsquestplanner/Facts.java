@@ -105,6 +105,12 @@ interface Facts
 		return -1;
 	}
 
+	/** Whether a spell can take the place of a teleport tablet: see Bag.spells. */
+	default Spells spells()
+	{
+		return null;
+	}
+
 	/** A quest in the game's own list: NOT_STARTED, IN_PROGRESS or FINISHED. id: a name in net.runelite.api.Quest. Null: not known. */
 	default String questState(String id)
 	{

@@ -379,16 +379,22 @@ public class ShopListTest
 		List<String> bought = new ArrayList<>();
 		for (int s = 0; s < r.stops(); s++)
 		{
-			int k = 0;
+			// In the plan's order, except what is made in the player's own house: that waits for its step.
+			List<String> asked = new ArrayList<>();
+			List<String> here = new ArrayList<>();
+			List<String> home = new ArrayList<>();
+			r.file.stops.get(s).pickups.forEach(x -> asked.add(x.item));
 			for (int i = r.firstLine(s); i < r.endLine(s); i++)
 			{
 				if (r.lines.get(i).kind == Line.Kind.PICKUP)
 				{
-					assertEquals(r.file.stops.get(s).pickups.get(k++).item, r.lines.get(i).item);
+					(r.lines.get(i).home ? home : here).add(r.lines.get(i).item);
 					lines++;
 				}
 			}
-			assertEquals(r.file.stops.get(s).pickups.size(), k);
+			assertEquals(asked.size(), here.size() + home.size());
+			home.forEach(x -> assertTrue(x, asked.remove(x)));
+			assertEquals(asked, here);
 			r.file.stops.get(s).pickups.stream().filter(x -> "shop".equals(x.how)).forEach(x -> bought.add(x.item));
 		}
 		assertTrue("pickups: " + lines, lines > 300);

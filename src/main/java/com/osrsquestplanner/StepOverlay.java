@@ -5,7 +5,9 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import javax.inject.Inject;
@@ -28,6 +30,7 @@ class StepOverlay extends OverlayPanel
 	private static final int WIDTH = 240;
 	static final int LONGEST_TEXT = 280;
 	static final int LONGEST_UNTIL = 90;
+	static final int LONGEST_NOW = 160;
 	static final int MOST_ITEMS = 6;
 	static final int MOST_ANSWERS = 5;
 	static final int MOST_FOES = 5;
@@ -39,11 +42,23 @@ class StepOverlay extends OverlayPanel
 	private static final Color DANGER = new Color(220, 50, 40);
 	private static final Color WARNING = new Color(255, 150, 40);
 	private static final Color HEADING = new Color(230, 200, 120);
-	static final String PROBABLY = "Probably done here. Press Next in the side panel.";
+	static final String PROBABLY = "Probably done here. Press > to go on.";
 	/** Quest Helper goes to the quest of the route. Left of the arrows. */
 	static final String SWITCH = "Switch";
+	/** The same button while Quest Helper is where it should be: look where the player is, see Stuck. */
+	static final String STUCK = "Stuck";
+	/** Beside each place that Stuck offers, and to leave the plan where it is. */
+	static final String HERE = "Here";
+	static final String STAY = "Stay";
+	static final String UNDO = "Undo";
 	static final String BACK = "<";
 	static final String FORWARD = ">";
+	/** The box becomes this one line, and opens again. */
+	static final String FOLD = "-";
+	static final String UNFOLD = "+";
+	private static final int FOLDED = 170;
+	/** Where to go and who to talk to: the most important words of the box. */
+	private static final Color KEY = new Color(0, 255, 255);
 
 	private final PlannerRoutePlugin plugin;
 	private final PlannerRouteConfig config;
@@ -56,6 +71,8 @@ class StepOverlay extends OverlayPanel
 	private TooltipManager tooltips;
 	/** As drawn last; null when the box is not there. */
 	private volatile ButtonRow buttons;
+	/** The rows under it, while Stuck asks something. */
+	private volatile List<ButtonRow> more = Collections.emptyList();
 	/** The button that the mouse is on, when nothing of the game lies over it. */
 	private volatile String lit;
 	/** The items, on a ground of their own. Kept, because RuneLite draws that ground in the size of the time before. */
@@ -64,8 +81,6 @@ class StepOverlay extends OverlayPanel
 	private final PanelComponent transport = new PanelComponent();
 	/** The monsters, with a red line around them. */
 	private final PanelComponent danger = new Edged(DANGER);
-	/** The same for what comes after this step, with an orange line. */
-	private final PanelComponent warning = new Edged(WARNING);
 
 	private static class Edged extends PanelComponent
 	{
@@ -113,12 +128,39 @@ class StepOverlay extends OverlayPanel
 				{
 					plugin.switchQuest();
 				}
+				else if (STUCK.equals(b))
+				{
+					plugin.stuck();
+				}
+				else if (b.startsWith(HERE))
+				{
+					plugin.choose(Integer.parseInt(b.substring(HERE.length() + 1)));
+				}
+				else if (STAY.equals(b))
+				{
+					plugin.choose(-1);
+				}
+				else if (UNDO.equals(b))
+				{
+					plugin.unstick();
+				}
+				else if (FOLD.equals(b) || UNFOLD.equals(b))
+				{
+					plugin.fold();
+				}
 				else
 				{
-					plugin.page(FORWARD.equals(b));
+					if (FORWARD.equals(b))
+					{
+						plugin.forward();
+					}
+					else
+					{
+						plugin.page(false);
+					}
 				}
 			}
-			else if (e.getButton() == MouseEvent.BUTTON3 && SWITCH.equals(b))
+			else if (e.getButton() == MouseEvent.BUTTON3 && (SWITCH.equals(b) || STUCK.equals(b)))
 			{
 				e.consume();
 				plugin.copyAsks();
@@ -148,32 +190,78 @@ class StepOverlay extends OverlayPanel
 		if (s == null || !config.overlay())
 		{
 			buttons = null;
+			more = Collections.emptyList();
 			lit = null;
 			return null;
 		}
 		lit = underMouse();
-		panelComponent.getChildren().add(new HeaderRow(s.number + ": " + s.title, GOOD, "of " + s.stops, QUIET));
+		boolean folded = config.folded();
+		panelComponent.setPreferredSize(new Dimension(folded ? FOLDED : WIDTH, 0));
 		// Above everything that differs in length, so that the buttons stay under the mouse from one step to the next.
 		boolean can = s.toSwitch.quest != null;
-		ButtonRow row = new ButtonRow(can || !SWITCH.equals(lit) ? lit : null, SWITCH, BACK, FORWARD);
-		if (!can)
+		String main = s.toSwitch.label();
+		ButtonRow row = folded ? new ButtonRow(s.heading, GOOD, lit, main, UNFOLD) : new ButtonRow(s.heading, GOOD, lit, main, BACK, FORWARD, FOLD);
+		if (s.toSwitch.stuck)
 		{
-			row.grey(SWITCH);
+			row.calm(main);
+		}
+		if (s.lead.paused)
+		{
+			row.grey(main);
 		}
 		else if (s.toSwitch.flash)
 		{
-			row.pulse(SWITCH, plugin.now());
+			row.pulse(main, plugin.now());
 		}
-		if (SWITCH.equals(lit) && tooltips != null)
+		if (main.equals(lit) && tooltips != null)
 		{
-			tooltips.add(new Tooltip(plugin.switchTip()));
+			tooltips.add(new Tooltip(s.toSwitch.stuck ? plugin.stuckTip() : plugin.switchTip()));
+		}
+		if (tooltips != null && (FOLD.equals(lit) || UNFOLD.equals(lit)))
+		{
+			tooltips.add(new Tooltip(folded ? "Open the box" : "Fold the box to one line"));
 		}
 		panelComponent.getChildren().add(row);
-		line(s.place, QUIET);
+		if (folded)
+		{
+			// The red part about monsters does not show now, so the line itself says it.
+			boolean red = s.dangerNow();
+			if (red)
+			{
+				row.title(BAD);
+				if (UNFOLD.equals(lit) && tooltips != null)
+				{
+					tooltips.add(new Tooltip("This step is dangerous. The open box says why."));
+				}
+			}
+			if (s.toSwitch.said != null)
+			{
+				line(s.toSwitch.said, BANK);
+			}
+			if (s.pet != null)
+			{
+				line(s.pet, WARNING);
+			}
+			List<ButtonRow> under = where(s);
+			Dimension small = super.render(graphics);
+			more = under;
+			if (red)
+			{
+				edge(graphics, small);
+			}
+			buttons = row;
+			return small;
+		}
+		panelComponent.getChildren().add(LineComponent.builder().left(s.place).leftColor(KEY).right(s.number).rightColor(QUIET).build());
 		if (s.toSwitch.said != null)
 		{
 			line(s.toSwitch.said, BANK);
 		}
+		if (s.pet != null)
+		{
+			line(s.pet, WARNING);
+		}
+		List<ButtonRow> asks = where(s);
 		if (s.close != null)
 		{
 			line(Shown.CLOSE + s.close, BANK);
@@ -198,12 +286,25 @@ class StepOverlay extends OverlayPanel
 				line(Shown.OPEN + s.lead.open, BANK);
 				line(s.openHow(), QUIET);
 			}
-			else if (s.lead.quest != null && s.lead.chosen == null)
+			else if (s.namesHelper())
 			{
 				// Not while it shows a quest that the player picked: the two lines above say what it shows, and how to get back.
+				// And not when it is the quest that the top of the box names.
 				line(Shown.HELPER + s.lead.quest, QUIET);
 			}
-			line("Until: " + Shown.cut(s.until, LONGEST_UNTIL), Color.WHITE);
+			if (s.now != null)
+			{
+				words(s, Shown.NOW + Shown.cut(s.now, LONGEST_NOW), s.npc());
+			}
+			String until = "Until: " + Shown.cut(s.until, LONGEST_UNTIL);
+			if (s.now == null)
+			{
+				words(s, until, null);
+			}
+			else if (!s.last())
+			{
+				line(until, QUIET);
+			}
 			if (s.lead.probablyOver)
 			{
 				line(PROBABLY, BANK);
@@ -211,7 +312,7 @@ class StepOverlay extends OverlayPanel
 		}
 		else
 		{
-			line(Shown.cut(s.words(), LONGEST_TEXT), Color.WHITE);
+			words(s, Shown.cut(s.words(), LONGEST_TEXT), s.npc());
 			String helper = s.helperLine();
 			if (helper != null)
 			{
@@ -254,9 +355,9 @@ class StepOverlay extends OverlayPanel
 		{
 			line(c.words(), c.done() ? GOOD : c.inBank() ? BANK : Color.WHITE);
 		}
-		if (s.coins != null)
+		if (s.coins != null && !s.coinsQuiet)
 		{
-			line(s.coins, s.coinsQuiet ? QUIET : BANK);
+			line(s.coins, BANK);
 		}
 		// What the coming steps need that is not with you, said while there is still a bank to go to.
 		BankLines.add(panelComponent, BankLines.box(s));
@@ -281,6 +382,11 @@ class StepOverlay extends OverlayPanel
 		}
 		items(s);
 		transport();
+		String page = teleports == null || s.lead.paused ? null : teleports.page();
+		if (page != null)
+		{
+			line(page, BANK);
+		}
 		// For packing at a bank, whatever the transport above leads to.
 		panelComponent.getChildren().addAll(TeleportLines.along(teleports == null ? null : teleports.along()));
 		int answers = s.lead.helper || s.until != null ? 0 : s.answers.size();
@@ -294,47 +400,50 @@ class StepOverlay extends OverlayPanel
 		}
 		next(s.next, s.goal.holds);
 		Dimension size = super.render(graphics);
+		more = asks;
 		buttons = row;
 		return size;
 	}
 
-	/** What comes after this: two quiet lines, or an orange part when it is dangerous, so that there is time to get ready. */
+	/** The places that Stuck found, each with a button, or the way back after it moved the plan. */
+	private List<ButtonRow> where(Shown s)
+	{
+		if (s.where.words == null)
+		{
+			return Collections.emptyList();
+		}
+		List<ButtonRow> rows = new ArrayList<>();
+		rows.add(s.where.undo ? new ButtonRow(s.where.words, BANK, lit, UNDO) : new ButtonRow(s.where.words, BANK, lit, STAY));
+		for (int i = 0; i < s.where.places.size(); i++)
+		{
+			String here = HERE + "#" + i;
+			rows.add(new ButtonRow(s.where.places.get(i), Color.WHITE, lit, here));
+			if (here.equals(lit) && tooltips != null)
+			{
+				tooltips.add(new Tooltip(s.where.places.get(i) + "</br>" + s.where.tips.get(i)));
+			}
+		}
+		panelComponent.getChildren().addAll(rows);
+		return rows;
+	}
+
+	/** A red edge of two pixels over the rim of the box. It lies inside the box, so nothing moves. */
+	private static void edge(Graphics2D g, Dimension size)
+	{
+		g.setColor(DANGER);
+		for (int i = 0; i < 2; i++)
+		{
+			g.drawRect(i, i, size.width - 1 - 2 * i, size.height - 1 - 2 * i);
+		}
+	}
+
+	/** Where to go after this: which quest, who and where, and no more. Orange when a fight or monsters are there. */
 	private void next(Next n, boolean first)
 	{
-		warning.getChildren().clear();
-		if (n == null)
+		if (n != null)
 		{
-			return;
-		}
-		PanelComponent to = n.danger ? warning : panelComponent;
-		if (n.danger)
-		{
-			add(to, n.fight ? "Next: a fight" : "Next: monsters around", WARNING);
-			if (n.way != null)
-			{
-				add(to, n.way + ", then:", QUIET);
-			}
-			if (!n.action.isEmpty())
-			{
-				add(to, n.action, Color.WHITE);
-			}
-			if (n.foes != null)
-			{
-				add(to, n.foes, BANK);
-			}
-		}
-		else
-		{
-			// While something is still to get, what comes after it is only a word in grey.
-			add(to, (first ? "Then: " : "Next: ") + n.action, QUIET);
-		}
-		if (n.items() != null)
-		{
-			add(to, (n.stop ? "Bring next: " : "Needs: ") + n.items(), colour(n.have()));
-		}
-		if (n.danger)
-		{
-			panelComponent.getChildren().add(warning);
+			// While something is still to get, what comes after it is only a word.
+			line((first ? "Then: " : "Next: ") + n.line(), n.danger ? WARNING : QUIET);
 		}
 	}
 
@@ -427,20 +536,30 @@ class StepOverlay extends OverlayPanel
 	private void items(Shown s)
 	{
 		items.getChildren().clear();
-		if (s.needs.isEmpty())
+		List<Shown.Need> needs = s.lacking(plugin.bankSeen());
+		String have = s.have(plugin.bankSeen());
+		if (needs.isEmpty())
 		{
+			if (have != null)
+			{
+				line(have, GOOD);
+			}
 			return;
 		}
 		items.getChildren().add(LineComponent.builder().left(s.itemsHeading()).leftColor(HEADING).build());
-		for (int i = 0; i < Math.min(MOST_ITEMS, s.needs.size()); i++)
+		for (int i = 0; i < Math.min(MOST_ITEMS, needs.size()); i++)
 		{
-			Shown.Need n = s.needs.get(i);
+			Shown.Need n = needs.get(i);
 			items.getChildren().add(LineComponent.builder().left(n.label()).right(n.state(plugin.bankSeen()))
 				.rightColor(colour(n.look())).build());
 		}
-		if (s.needs.size() > MOST_ITEMS)
+		if (have != null)
 		{
-			items.getChildren().add(LineComponent.builder().left("and " + (s.needs.size() - MOST_ITEMS) + " more, see the side panel").leftColor(QUIET).build());
+			items.getChildren().add(LineComponent.builder().left(have).leftColor(GOOD).build());
+		}
+		if (needs.size() > MOST_ITEMS)
+		{
+			items.getChildren().add(LineComponent.builder().left("and " + (needs.size() - MOST_ITEMS) + " more, see the side panel").leftColor(QUIET).build());
 		}
 		panelComponent.getChildren().add(items);
 	}
@@ -455,7 +574,18 @@ class StepOverlay extends OverlayPanel
 	{
 		ButtonRow row = buttons;
 		Rectangle box = getBounds();
-		return row == null ? null : row.at(x - box.x, y - box.y);
+		String b = row == null ? null : row.at(x - box.x, y - box.y);
+		for (ButtonRow r : more)
+		{
+			b = b == null ? r.at(x - box.x, y - box.y) : b;
+		}
+		return b;
+	}
+
+	/** The rows under the first one, while Stuck asks something. */
+	List<ButtonRow> more()
+	{
+		return more;
 	}
 
 	/** The box lies under the game's windows. Where one covers a button, such as the bank, the game offers no "Walk here", and the click is the game's. */
@@ -464,6 +594,12 @@ class StepOverlay extends OverlayPanel
 		Point p = client.getMouseCanvasPosition();
 		String b = p == null || client.isMenuOpen() ? null : button(p.getX(), p.getY());
 		return b != null && Arrays.stream(client.getMenu().getMenuEntries()).anyMatch(e -> e.getType() == MenuAction.WALK) ? b : null;
+	}
+
+	/** What to do, in white, with who and where in cyan. */
+	private void words(Shown s, String text, String npc)
+	{
+		panelComponent.getChildren().add(new WordsRow(text, Color.WHITE, Keys.of(text, npc, s.heading), KEY));
 	}
 
 	private void line(String text, Color colour)

@@ -132,6 +132,8 @@ public class MarksTest
 		when(n.getId()).thenReturn(id);
 		when(n.getName()).thenReturn(name);
 		when(n.getLocalLocation()).thenReturn(local(x, y));
+		net.runelite.api.NPCComposition shape = mock(net.runelite.api.NPCComposition.class);
+		when(n.getTransformedComposition()).thenReturn(shape);
 		bus.post(new NpcSpawned(n));
 		return n;
 	}
@@ -262,6 +264,24 @@ public class MarksTest
 		// No route, nothing drawn.
 		clearInvocations(outlines);
 		when(plugin.shown()).thenReturn(null);
+		overlay.render(g);
+		verifyNoMoreInteractions(outlines);
+	}
+
+	/** A monster that has just died is in our lists until the next look. Drawing it is an error in the client, as the log of 31 December 2026 had it. */
+	@Test
+	public void nobodyWhoIsGoneIsDrawn()
+	{
+		NPC ann = person(11, "Ann", 3210, 3200);
+		NPC bob = person(12, "Bob", 3211, 3200);
+		NPC rat = person(13, "Rat", 3212, 3200);
+		when(scene.people()).thenReturn(Collections.singletonList(ann));
+		when(scene.prey()).thenReturn(Collections.singletonList(rat));
+		look(none(), Arrays.asList(person(1, 12)));
+		for (NPC n : Arrays.asList(ann, bob, rat))
+		{
+			when(n.getTransformedComposition()).thenReturn(null);
+		}
 		overlay.render(g);
 		verifyNoMoreInteractions(outlines);
 	}

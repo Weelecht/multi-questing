@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -431,6 +432,115 @@ class Tracker
 		return true;
 	}
 
+	/**
+	 * The player closed the bank at a bank visit. With everything that they take there in the pack the visit is over, also when they came to
+	 * this line by hand, and also when they keep something that the plan would put away.
+	 * @return whether it moved
+	 */
+	boolean leaveBank(Facts facts)
+	{
+		if (at >= ticks.length || ticks[at] != Tick.OPEN || route.lines.get(at).kind != Line.Kind.BANK || !Needs.of(this, Needs.have(facts), at, null).taken())
+		{
+			return false;
+		}
+		remember();
+		ticks[at] = Tick.DONE;
+		go(open(at + 1), false);
+		comeBack();
+		return true;
+	}
+
+	/** Whether something in these lines is still to do. */
+	boolean anyOpen(int from, int to)
+	{
+		return open(from) < to;
+	}
+
+	/**
+	 * The player says that the plan is not where they are (Stuck): from now on the game's word goes before their own ticks. What they ticked
+	 * and the game shows as not done can open again, what they opened again can be ticked, and nothing waits for them to look back.
+	 */
+	void trust(Facts facts)
+	{
+		held = false;
+		inside = false;
+		reopened.clear();
+		turned.clear();
+		for (int i = hand.nextSetBit(0); i >= 0; i = hand.nextSetBit(i + 1))
+		{
+			Line l = route.lines.get(i);
+			Guide.Quest q = l.kind == Line.Kind.STEP ? questOf.get(l.title) : null;
+			if (q != null && !QuestProgress.finished(q, facts) && (QuestProgress.disproven(q, l.step, facts) || (q.id != null && QuestProgress.number(q, facts) == 0 && facts.untouched(q.id))))
+			{
+				hand.clear(i);
+			}
+		}
+	}
+
+	/**
+	 * To another step because the character is there: sure by the game (Stuck), or the player chose it. Steps of the same quest before it
+	 * that are certainly done are ticked; chosen: all of them, by the player's word. Steps of other quests that this passes stay open, and
+	 * the plan comes back to them after this part, as when it follows the player.
+	 * @return whether it moved
+	 */
+	boolean move(int line, int certain, boolean chosen)
+	{
+		if (line < 0 || line >= ticks.length || (line == at && ticks[at] == Tick.OPEN))
+		{
+			return false;
+		}
+		remember();
+		Line l = route.lines.get(line);
+		for (int i = 0; i < line; i++)
+		{
+			Line x = route.lines.get(i);
+			if (x.kind == Line.Kind.STEP && x.title.equals(l.title) && ticks[i] == Tick.OPEN && (chosen || (x.step != null && x.step.n < certain)))
+			{
+				ticks[i] = Tick.DONE;
+				(chosen ? hand : game).set(i);
+			}
+		}
+		if (ticks[line] != Tick.OPEN)
+		{
+			ticks[line] = Tick.OPEN;
+			game.clear(line);
+			hand.clear(line);
+		}
+		int from = at;
+		boolean leaves = false;
+		for (int i = from; i < line && !leaves; i++)
+		{
+			leaves = ticks[i] == Tick.OPEN && route.lines.get(i).kind == Line.Kind.STEP;
+		}
+		if (leaves)
+		{
+			detour = detour < 0 || detour > from ? from : detour;
+			detourStart = line;
+			detourEnd = route.endOfRun(line);
+		}
+		else
+		{
+			detour = -1;
+		}
+		go(line, false);
+		return true;
+	}
+
+	/** The quest of the route whose number rose last while the plugin looked, or null. */
+	String moved()
+	{
+		return moved;
+	}
+
+	/** How often that happened. */
+	int rises()
+	{
+		return rises;
+	}
+
+	private String moved;
+	private int rises;
+
 	/** Whether the quest's number says that this run is probably over. */
 	boolean runProbablyOver(Facts facts)
 	{
@@ -484,10 +594,38 @@ class Tracker
 		}
 	}
 
-	/** Turn to the next or previous line in the box, without ticking anything. */
+	/**
+	 * Turn to the next or previous line in the box, without ticking anything. Forward leaves out what is ticked: nobody has to walk
+	 * through what is done to come to what is next. Back shows every line.
+	 */
 	void page(boolean forward)
 	{
-		jump(forward ? at + 1 : at - 1);
+		int next = forward ? open(at + 1) : at - 1;
+		jump(forward && next >= ticks.length ? at + 1 : next);
+	}
+
+	/** By quest: every step before this one is done, by Quest Helper's own conditions. See Behind. */
+	private Map<String, Integer> behind = Collections.emptyMap();
+
+	void behind(Map<String, Integer> behind)
+	{
+		this.behind = behind;
+	}
+
+	Collection<Guide.Quest> quests()
+	{
+		return questOf.values();
+	}
+
+	/** Whether this step lies before the place in its quest that Behind is certain of. The part that Quest Helper guides now is left to advance. */
+	private boolean passed(int line, Guide.Quest q, Facts facts)
+	{
+		Line l = route.lines.get(line);
+		if (l.step == null || l.step.n >= behind.getOrDefault(q.name, 0) || QuestProgress.disproven(q, l.step, facts))
+		{
+			return false;
+		}
+		return !(guided && at < ticks.length && route.lines.get(at).kind == Line.Kind.STEP && line >= route.startOfRun(at) && line < route.endOfRun(at));
 	}
 
 	/** Whether the player turned to one step inside a part of a quest, and not just to that part. */
@@ -1343,6 +1481,8 @@ class Tracker
 				if (n > old && !all && !settling)
 				{
 					rising.put(e.getKey(), n);
+					moved = e.getKey();
+					rises++;
 				}
 			}
 		}
@@ -1378,7 +1518,7 @@ class Tracker
 			if (ticks[i] == Tick.OPEN)
 			{
 				done.set(i, !reopened.get(i) && !(i == at && held)
-					&& (QuestProgress.shown(q, l.step, facts) || (ask && finished.computeIfAbsent(q.id, facts::finished))));
+					&& (QuestProgress.shown(q, l.step, facts) || passed(i, q, facts) || (ask && finished.computeIfAbsent(q.id, facts::finished))));
 			}
 			else if (ticks[i] == Tick.DONE && !game.get(i))
 			{

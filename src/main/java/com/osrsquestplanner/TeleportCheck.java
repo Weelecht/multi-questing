@@ -37,6 +37,10 @@ final class TeleportCheck
 		BLOCKED
 	}
 
+	/** So few charges are named. */
+	static final int FEW = 10;
+	/** Under this less the game's number the used charges of a book are kept, beside those of items. */
+	private static final int BOOK = -10_000_000;
 	/** The game's number for the spellbook: 0 standard, 1 ancient, 2 lunar, 3 arceuus. */
 	static final int SPELLBOOK = 4070;
 
@@ -137,6 +141,12 @@ final class TeleportCheck
 		boolean wield;
 		boolean unsure;
 		boolean charges;
+		/** The page of a book is there, but not in the book yet. */
+		String page;
+		/** Its quest is still to be done before this teleport. */
+		boolean later;
+		/** The charges that the game says are left before this teleport, or -1. */
+		int left = -1;
 
 		Plan(Teleports.Way way, Have after)
 		{
@@ -281,6 +291,12 @@ final class TeleportCheck
 			p.word = block;
 			return p;
 		}
+		if (w.page != null && kit.facts.varbit(w.page.varbit) == 0 && !page(p, now))
+		{
+			p.state = State.BLOCKED;
+			p.word = "no page yet";
+			return p;
+		}
 		// A combination rune that one rune of the spell has paid for is also its other element: a dust rune is air and earth at once.
 		Map<Integer, Integer> twice = new HashMap<>();
 		for (Teleports.Part part : w.parts)
@@ -301,14 +317,25 @@ final class TeleportCheck
 		p.unsure |= w.unsure;
 		if (!p.missing.isEmpty())
 		{
-			p.state = have.bank == null ? State.UNSEEN : State.MISSING;
-			boolean itself = w.parts.size() == 1 && w.parts.get(0).rune == null;
-			p.word = have.bank == null ? "bank not seen" : itself ? "missing" : "missing " + p.missing.get(0) + (p.missing.size() > 1 ? " and more" : "");
+			boolean empty = p.missing.contains("charge");
+			p.state = have.bank == null && !empty ? State.UNSEEN : State.MISSING;
+			boolean itself = w.parts.size() == 1 && w.parts.get(0).rune == null && !p.missing.contains("charge");
+			p.word = empty ? "no charges" : have.bank == null ? "bank not seen" : itself ? "missing" : "missing " + p.missing.get(0) + (p.missing.size() > 1 ? " and more" : "");
 		}
 		else if (!p.takes.isEmpty())
 		{
 			p.state = State.BANK;
-			p.word = "in bank";
+			p.word = p.page != null && p.takes.containsKey(w.page.id) ? "page in bank" : "in bank";
+		}
+		else if (p.later)
+		{
+			p.state = State.UNSURE;
+			p.word = "page comes first";
+		}
+		else if (p.page != null)
+		{
+			p.state = State.WIELD;
+			p.word = "add the page";
 		}
 		else if (p.unsure || p.charges)
 		{
@@ -318,9 +345,41 @@ final class TeleportCheck
 		else
 		{
 			p.state = p.wield ? State.WIELD : State.READY;
-			p.word = p.wield ? "wield staff" : "ready";
+			p.word = p.wield ? "wield staff" : p.left == 1 ? "ready, last charge" : p.left > 1 && p.left <= FEW ? "ready, " + p.left + " left" : "ready";
 		}
 		return p;
+	}
+
+	/**
+	 * A page of a book that is not in the book yet: with the player, or to take out of the bank. For a later teleport its quest may still come.
+	 * False: nowhere, so the book does not go there.
+	 */
+	private boolean page(Plan p, boolean now)
+	{
+		Teleports.Page page = p.way.page;
+		int[] ids = {page.id};
+		if (!any(p.after.bag, ids))
+		{
+			if (p.after.bank == null && kit.facts.finished(page.quest))
+			{
+				p.missing.add(page.name);
+				return true;
+			}
+			if (!any(p.after.bank, ids))
+			{
+				p.later = !now && (page.quest == null || !kit.facts.finished(page.quest));
+				return p.later;
+			}
+			p.after.out(page.id, 1);
+			p.takes.merge(page.id, 1, Integer::sum);
+		}
+		p.page = page.name;
+		if (p.after.touched.add("page " + page.id))
+		{
+			// It brings charges when it goes into the book.
+			p.after.spent.merge(BOOK - p.way.charge, -page.brings, Integer::sum);
+		}
+		return true;
 	}
 
 	/** Why no item makes this way work, or null. */
@@ -501,7 +560,7 @@ final class TeleportCheck
 		int[] ids = part.ids;
 		String name = name(ids, p.way);
 		boolean with = any(have.bag, ids) || any(have.worn, ids);
-		if (!p.way.used || part.vague)
+		if (!p.way.used || part.vague || p.way.charge > 0)
 		{
 			if (!with)
 			{
@@ -513,6 +572,17 @@ final class TeleportCheck
 				}
 				have.out(id, 1);
 				p.takes.merge(id, 1, Integer::sum);
+			}
+			if (p.way.charge > 0)
+			{
+				// The game says how many charges it has.
+				int used = have.spent.merge(BOOK - p.way.charge, 1, Integer::sum);
+				p.left = kit.facts.varbit(p.way.charge) - used + 1;
+				if (p.left <= 0 && !p.later)
+				{
+					p.missing.add("charge");
+				}
+				return;
 			}
 			// The second teleport with an item whose charges nobody can count: it may be empty by then.
 			if (p.way.used && !have.touched.add(key(ids)))

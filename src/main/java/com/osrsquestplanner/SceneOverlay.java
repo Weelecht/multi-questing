@@ -75,7 +75,7 @@ class SceneOverlay extends Overlay
 			for (NPC n : scene.people())
 			{
 				// Who starts a quest is blue: StartOverlay draws that one.
-				if (!starts.marks(n))
+				if (!starts.marks(n) && there(n))
 				{
 					outlines.drawOutline(n, 2, exact, 2);
 				}
@@ -89,6 +89,10 @@ class SceneOverlay extends Overlay
 			Color colour = thin ? new Color(exact.getRed(), exact.getGreen(), exact.getBlue(), exact.getAlpha() * 2 / 5) : exact;
 			for (NPC n : scene.prey())
 			{
+				if (!there(n))
+				{
+					continue;
+				}
 				outlines.drawOutline(n, thin ? 1 : 2, colour, 2);
 				marked |= !thin;
 			}
@@ -156,6 +160,12 @@ class SceneOverlay extends Overlay
 		return null;
 	}
 
+	/** Whether the person or monster is still in the game. One that has just died or left stays in our lists until the next look, and drawing it is an error in the client. */
+	static boolean there(NPC n)
+	{
+		return n.getTransformedComposition() != null;
+	}
+
 	/** "Take 3 Bones, Feather": the amount where more than one lies there. */
 	static String take(Map<String, Integer> all)
 	{
@@ -167,6 +177,10 @@ class SceneOverlay extends Overlay
 	/** One thing that Marks found. Each kind has its switch, as for the present step. Stairs and ladders say which way: up or down. */
 	private void outline(Graphics2D g, Marks.Seen m, Color colour, int width, int feather, String text)
 	{
+		if (m.person != null && !there(m.person))
+		{
+			return;
+		}
 		if (m.person != null && config.people())
 		{
 			outlines.drawOutline(m.person, width, colour, feather);

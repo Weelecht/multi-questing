@@ -14,7 +14,7 @@ Stop 196 of the [test route](demo/README.md) is one trip to Rellekka that serves
 
 <img src="docs/switch.png" alt="The box on screen in four pictures: Olaf's Quest up to a point, the Switch button lit because it is time for Cold War, Cold War with its items in the bag, then The Fremennik Isles">
 
-The box says how far to go in each quest. When it is time for another one, **Switch** lights up.
+The box says how far to go in each quest, with the place and the person in cyan. When it is time for another one, **Switch** lights up. At other times that button is **Stuck**: it finds your place again when the route is not where you are. The **-** folds the box to one line and **+** opens it again.
 
 ### The order of the tasks
 
@@ -28,10 +28,10 @@ The side panel has everything in the order to do it: how to get there, what to b
 
 - **Quests:** which quest to do now, how far, and when to switch
 - **Quest Helper:** guides you inside each quest; **Switch** takes it to the right one
-- **Progress:** follows the game and moves on by itself
+- **Progress:** follows the game and moves on by itself; **Stuck** finds your place when it does not
 - **Path:** an orange line to the next step, with who to travel with outlined
 - **Items:** what to buy, gather or make first, and where
-- **Bank:** what to take out, what to put away, what you need later
+- **Bank:** what to take out, what to put away, what you need later. The bank opens with only the things to take out (needs RuneLite's Bank Tags)
 - **Before you go:** coins, teleports and free inventory places
 - **Marks:** where quests start, what to use, and what comes next
 
@@ -60,9 +60,9 @@ The route is made outside the game, by a planner.
 2. Paste that text into the planner.
 3. The planner makes a route for that character: the quests you have left, from the levels and items you have.
 4. Copy the route in the planner.
-5. Back in RuneLite, press **Load route from clipboard**.
+5. Back in RuneLite, press **Load route**.
 6. Follow the box. **Done** (or **Next**), **Skip**, **Back** and **Undo** are there when you need them, and you can click a line in the list to jump to it.
-7. For another route: copy it and press **Load route from clipboard** again. It takes the place of the old one and keeps the ticks that fit. To start clean, press **Remove this route** on the **About** tab first.
+7. For another route: copy it and press **Load route** again. It takes the place of the old one and keeps the ticks that fit. To start clean, press **Remove this route** on the **About** tab first.
 
 **Copy my account** puts your quests, skills, diaries, items, position and character name on your own clipboard. It happens only when you press the button, and the plugin sends it nowhere.
 
@@ -77,7 +77,7 @@ The planner tries many orders and keeps the shortest route it finds. That is a g
 
 This is the way to try the plugin today. The folder [`demo`](demo/README.md) has a **test route, for demonstration only**. It was planned for a **mock account**: a made up, mid-level ironman with half of the quests done. It is not a real player.
 
-Open [`demo/test-route.txt`](demo/test-route.txt), press **Copy raw file**, and then **Load route from clipboard** in the plugin.
+Open [`demo/test-route.txt`](demo/test-route.txt), press **Copy raw file**, and then **Load route** in the plugin.
 
 ## With Quest Helper and Shortest Path
 
@@ -100,7 +100,7 @@ When the route does something that is not a quest, such as a purchase, Quest Hel
 
 Another plugin cannot tell Quest Helper which quest to show yet; that is proposed in [2756](https://github.com/Zoinkwiz/quest-helper/pull/2756) and [2846](https://github.com/Zoinkwiz/quest-helper/pull/2846). **Switch** already sends that request. Once Quest Helper listens, each quest opens by itself, and **Switch** takes it back to the quest of the route whenever you looked at another one.
 
-To report a fault: a right click on **Switch** copies the last requests to Quest Helper and its answers. No name and nothing of your account is in them.
+To report a fault: a right click on **Switch** or **Stuck** copies the last requests to Quest Helper and its answers. No name and nothing of your account is in them.
 
 While Quest Helper guides a quest, Multi questing puts no mark on what Quest Helper marks. It only adds thin grey outlines on what comes later; "Coming targets" in the settings turns them off. To see its own steps instead, choose "Our own steps" under "Guide inside a quest" in the settings.
 

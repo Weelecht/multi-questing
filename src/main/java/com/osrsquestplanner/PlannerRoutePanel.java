@@ -93,13 +93,15 @@ class PlannerRoutePanel extends PluginPanel
 	private final JTextArea message = text("", WARN, FIXED);
 	/** The part of the current step that stays in sight: its number and quest, and in a few words what to do. */
 	private final JLabel title = label("", HEADING);
+	/** Where the current step is and with whom: as in the box, in its colour. */
+	private final JLabel where = label("", new Color(0, 255, 255));
 	private final JTextArea brief = text("", Color.WHITE, FIXED);
 	/** Everything else about the current step, and its items. Both are in the list, under the line of that step. */
 	private final JTextArea now = text("", Color.WHITE, INNER - 12);
 	private final JPanel items = column();
 	private final JTextArea bank = text("", QUIET, FIXED);
 	private final JLabel progress = label("", QUIET);
-	private final JPanel controls = new JPanel(new GridLayout(1, 3, 4, 4));
+	private final JPanel controls = new JPanel(new GridLayout(1, 4, 3, 0));
 	private final JButton undo;
 	private final JButton next;
 	/** Quest Helper goes to the quest of the route. */
@@ -108,11 +110,13 @@ class PlannerRoutePanel extends PluginPanel
 	private final Color toQuestFace;
 	private boolean flash;
 	private final Timer pulse = new Timer(100, e -> pulse());
-	/** One button for doing something else for a while: "Pause the route", and then "Go on with the route". */
-	static final String PAUSE = "Pause the route";
-	static final String GO_ON = "Go on with the route";
-	private static final String PAUSE_TIP = "To do something else for a while: Quest Helper is left alone and nothing of the route is marked";
-	private static final String GO_ON_TIP = "Quest Helper shows the quest of the route again";
+	/** One button for doing something else for a while: "Pause", and then "Go on". */
+	static final String PAUSE = "Pause";
+	static final String GO_ON = "Go on";
+	/** The height of every button. */
+	private static final int HIGH = 22;
+	private static final String PAUSE_TIP = "Pause the route, to do something else for a while: Quest Helper is left alone and nothing of the route is marked";
+	private static final String GO_ON_TIP = "Go on with the route: Quest Helper shows the quest of the route again";
 	private final JButton pause;
 	private final JTextField search = new JTextField();
 	/** The part that stays in sight. */
@@ -157,11 +161,10 @@ class PlannerRoutePanel extends PluginPanel
 		first.setMaximumSize(new Dimension(Integer.MAX_VALUE, name.getPreferredSize().height));
 		top.add(first);
 		top.add(gap(4));
-		top.add(wide(button("Load route from clipboard", "Copy a route from the quest planner first", actions::load)));
-		top.add(gap(3));
-		top.add(wide(button("Copy my account", "Quests, skills, diaries and items of this character, as text for the quest planner. It only goes to your clipboard", actions::copyAccount)));
+		top.add(row(small(button("Load route", "Takes the route from your clipboard. Copy it in the quest planner first", actions::load)),
+			small(button("Copy my account", "Quests, skills, diaries and items of this character, as text for the quest planner. It only goes to your clipboard", actions::copyAccount))));
 		top.add(bank);
-		top.add(gap(4));
+		top.add(gap(3));
 		controls.setOpaque(false);
 		controls.setAlignmentX(LEFT_ALIGNMENT);
 		controls.add(button("Back", "Look at the step before this one", actions::back));
@@ -172,22 +175,26 @@ class PlannerRoutePanel extends PluginPanel
 		next.setFont(FontManager.getRunescapeBoldFont());
 		next.setForeground(GOOD);
 		// Beside it stands Switch, 70 wide, with a gap of 4.
-		next.setPreferredSize(new Dimension(FIXED - 74, 30));
-		controls.setMaximumSize(new Dimension(Integer.MAX_VALUE, controls.getPreferredSize().height));
+		next.setPreferredSize(new Dimension(FIXED - 74, HIGH));
 		pause = button(PAUSE, PAUSE_TIP, actions::pause);
-		wide(pause);
-		toQuest = new JButton(StepOverlay.SWITCH)
+		controls.add(pause);
+		for (Component c : controls.getComponents())
+		{
+			small((JButton) c);
+		}
+		controls.setMaximumSize(new Dimension(Integer.MAX_VALUE, HIGH));
+		toQuest = new JButton(StepOverlay.STUCK)
 		{
 			@Override
 			public String getToolTipText(MouseEvent e)
 			{
 				// Made when the mouse rests on it: what we asked Quest Helper for last, and what came back.
-				return actions.lastAsk();
+				return StepOverlay.STUCK.equals(getText()) ? "Look where you are in your quests, when the plan is not there" : actions.lastAsk();
 			}
 		};
 		toQuest.setFocusable(false);
-		toQuest.setToolTipText("Quest Helper goes to the quest of the route");
-		toQuest.addActionListener(e -> actions.switchQuest());
+		toQuest.setToolTipText("");
+		toQuest.addActionListener(e -> actions.switchOrStuck());
 		toQuest.addMouseListener(new MouseAdapter()
 		{
 			@Override
@@ -199,7 +206,7 @@ class PlannerRoutePanel extends PluginPanel
 				}
 			}
 		});
-		toQuest.setPreferredSize(new Dimension(70, 30));
+		toQuest.setPreferredSize(new Dimension(70, HIGH));
 		toQuestFace = toQuest.getBackground();
 		// The buttons before the words, so that they stay in place whatever the words are. Switch is left of Done, as it is left of the arrows in the box.
 		JPanel main = new JPanel(new BorderLayout(4, 0));
@@ -207,15 +214,14 @@ class PlannerRoutePanel extends PluginPanel
 		main.setAlignmentX(LEFT_ALIGNMENT);
 		main.add(toQuest, BorderLayout.WEST);
 		main.add(next, BorderLayout.CENTER);
-		main.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+		main.setMaximumSize(new Dimension(Integer.MAX_VALUE, HIGH));
 		top.add(main);
 		top.add(gap(3));
 		top.add(controls);
 		top.add(gap(3));
-		top.add(pause);
-		top.add(gap(3));
 		title.setFont(FontManager.getRunescapeBoldFont());
 		top.add(title);
+		top.add(where);
 		top.add(brief);
 		message.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
 		click(message, "Click to put this message away", e -> say(null));
@@ -365,7 +371,8 @@ class PlannerRoutePanel extends PluginPanel
 		next.setVisible(v != null);
 		Shown.Switch to = s == null ? Shown.Switch.NONE : s.toSwitch;
 		toQuest.setVisible(v != null);
-		toQuest.setEnabled(to.quest != null);
+		toQuest.setText(to.label());
+		toQuest.setEnabled(s == null || !s.lead.paused);
 		flash = to.flash;
 		pulse();
 		progress.setVisible(v != null);
@@ -381,6 +388,7 @@ class PlannerRoutePanel extends PluginPanel
 			// The words for no route are in the list.
 			say(null);
 			now.setText("");
+			where.setText("");
 		}
 		else
 		{
@@ -388,10 +396,12 @@ class PlannerRoutePanel extends PluginPanel
 			next.setText(s != null && s.until != null ? "Next" : "Done");
 			progress.setText(v.closed() + " of " + v.route.lines.size() + " done");
 			title.setText(s == null ? "" : s.number + ": " + s.title);
-			fit(brief, (s == null ? current(v) : s.until != null ? (s.lead.paused ? "Paused. This part ends with: " : "Go on until: ") + s.until : (s.lead.paused ? "Paused. " : "") + s.text).replaceAll("\\s+", " ").trim(), BRIEF);
+			where.setText(s == null ? "" : s.place);
+			fit(brief, (s == null ? current(v) : s.until != null ? (s.lead.paused ? "Paused. This part ends with: " : s.now != null ? Shown.NOW + s.now + " Go on until: " : "Go on until: ") + s.until : (s.lead.paused ? "Paused. " : "") + s.text).replaceAll("\\s+", " ").trim(), BRIEF);
 			now.setText(s == null ? "" : more(v));
 		}
 		now.setVisible(!now.getText().isEmpty());
+		where.setVisible(!where.getText().isEmpty());
 		if (other)
 		{
 			open.clear();
@@ -469,6 +479,7 @@ class PlannerRoutePanel extends PluginPanel
 		StringBuilder b = new StringBuilder(s.stop).append("\n\n").append(s.title).append("\n");
 		if (s.until != null)
 		{
+			b.append(s.now == null ? "" : Shown.NOW + s.now + "\n\n");
 			b.append(s.lead.paused ? Shown.PAUSED + " This part goes on until you have done this:\n"
 				: s.lead.chosen != null ? Shown.LOOKS + s.lead.chosen + ". " + Shown.RETURN + " This part of the route goes on until you have done this:\n"
 				: s.lead.open != null ? Shown.OPEN + s.lead.open + ". Follow it until you have done this:\n"
@@ -1094,6 +1105,28 @@ class PlannerRoutePanel extends PluginPanel
 		b.setToolTipText(tip);
 		b.addActionListener(e -> action.run());
 		return b;
+	}
+
+	/** A low button with little room around its word. */
+	private static JButton small(JButton b)
+	{
+		b.setMargin(new Insets(1, 2, 1, 2));
+		b.setFont(FontManager.getRunescapeSmallFont());
+		b.setPreferredSize(new Dimension(b.getPreferredSize().width, HIGH));
+		return b;
+	}
+
+	private static JComponent row(JButton... all)
+	{
+		JPanel p = new JPanel(new GridLayout(1, all.length, 3, 0));
+		p.setOpaque(false);
+		p.setAlignmentX(LEFT_ALIGNMENT);
+		for (JButton b : all)
+		{
+			p.add(b);
+		}
+		p.setMaximumSize(new Dimension(Integer.MAX_VALUE, HIGH));
+		return p;
 	}
 
 	private static JComponent wide(JButton b)

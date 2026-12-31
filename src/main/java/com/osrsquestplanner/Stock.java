@@ -35,7 +35,7 @@ final class Stock
 		NOW,
 		/** Used before the next bank. */
 		SOON,
-		/** A tool, a weapon or a teleport item that the route uses again and again: it stays with the player. */
+		/** A tool, a weapon or a teleport item that the route uses again and again, or a quest's own key item: it stays with the player. */
 		KEEP,
 		/** Next used after a bank: it can go into the bank until then. */
 		LATER,
@@ -274,6 +274,18 @@ final class Stock
 						x.gives(e.ids, i);
 					}
 				}
+				// What a step makes is the quest's own thing as well: a later step can use it without naming it.
+				if (l.kind == Line.Kind.STEP && l.step != null && l.step.makes != null)
+				{
+					for (Guide.Product p : l.step.makes)
+					{
+						if (p.ids != null && p.ids.length > 0 && !coins(p.ids) && find(given, l.title, p.ids) == null)
+						{
+							given.add(new Given(l.title, p.name, p.ids, i));
+							x.gives(p.ids, i);
+						}
+					}
+				}
 				if (l.kind == Line.Kind.PICKUP && l.ids.length > 0 && !coins(l.ids))
 				{
 					Use u = new Use(i, i + 1, l.item, l.ids, l.toCarry(), "the route gets more here");
@@ -431,6 +443,31 @@ final class Stock
 				}
 			}
 			return r.lines.size();
+		}
+
+		/** Whether a quest that used this before this line still has open steps from here on. */
+		boolean quest(Tracker t, int[] ids, int from)
+		{
+			Set<String> used = new HashSet<>();
+			for (int id : ids)
+			{
+				for (Use u : byId.getOrDefault(id, Collections.emptyList()))
+				{
+					if (u.line < from && !u.fetch && !u.spent && t.route.lines.get(u.line).kind == Line.Kind.STEP)
+					{
+						used.add(t.route.lines.get(u.line).title);
+					}
+				}
+			}
+			for (int i = Math.max(0, from); !used.isEmpty() && i < t.route.lines.size(); i++)
+			{
+				Line l = t.route.lines.get(i);
+				if (l.kind == Line.Kind.STEP && t.tick(i) == Tracker.Tick.OPEN && used.contains(l.title))
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 
 		private static Given find(List<Given> given, String quest, int[] ids)
@@ -1172,7 +1209,7 @@ final class Stock
 			boolean lasting = row.tool != null || next.tool || next.travel;
 			// A tool stays when several things ahead use it, or when its one next use is not far behind the next bank.
 			boolean notFar = row.at < size && r.lines.get(row.at).stop <= keepTo;
-			row.kind = here ? Kind.NOW : row.at <= end || need > 0 ? Kind.SOON : lasting && (row.quests >= 2 || next.travel || notFar) ? Kind.KEEP : Kind.LATER;
+			row.kind = here ? Kind.NOW : row.at <= end || need > 0 ? Kind.SOON : lasting && (row.quests >= 2 || next.travel || notFar) ? Kind.KEEP : r.key(row.at, ids) ? Kind.KEEP : Kind.LATER;
 		}
 		row.where = row.pack > 0 ? Where.WITH : row.worn > 0 ? Where.WORN : row.notes > 0 ? Where.NOTES : row.bank > 0 ? Where.BANK : h.bank == null ? Where.UNSEEN : Where.MISSING;
 		switch (row.kind)
@@ -1180,7 +1217,8 @@ final class Stock
 			case DONE:
 				row.put = row.pack;
 				row.putNotes = row.notes > 0;
-				row.putWorn = row.worn > 0;
+				// Worn it takes no place in the pack, and lists often name only the step where it is put on: it stays on while that quest goes on.
+				row.putWorn = row.worn > 0 && !x.quest(t, ids, from);
 				break;
 			case LATER:
 				row.put = row.pack;

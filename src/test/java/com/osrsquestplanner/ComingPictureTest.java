@@ -199,6 +199,8 @@ public class ComingPictureTest
 		when(n.getId()).thenReturn(id);
 		when(n.getName()).thenReturn(name);
 		when(n.getLocalLocation()).thenReturn(local(x, y));
+		net.runelite.api.NPCComposition shape = mock(net.runelite.api.NPCComposition.class);
+		when(n.getTransformedComposition()).thenReturn(shape);
 		everybody.add(n);
 		Area a = new Area(animal ? block(x - 0.3, y + 0.25, x + 1.2, y + 0.8, 95) : block(x + 0.3, y + 0.35, x + 0.7, y + 0.65, 150));
 		Point head = animal ? on(x + 1.25, y + 0.5, 110) : on(x + 0.5, y + 0.5, 178);

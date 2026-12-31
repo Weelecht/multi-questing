@@ -97,6 +97,58 @@ class HelperSteps
 			return p != null && p.length >= 4 && p[2] >= sure ? p[0] : 0;
 		}
 
+		private Boolean ordered;
+
+		/** Whether Quest Helper has its steps in the order of ours, nearly always: of the steps with a sure partner at most one pair in ten the other way round. */
+		boolean ordered()
+		{
+			if (ordered == null)
+			{
+				Map<Integer, Integer> sure = new java.util.TreeMap<>();
+				if (place != null)
+				{
+					place.forEach((k, p) ->
+					{
+						if (p != null && p.length >= 4 && p[2] == CERTAIN && p[3] == CERTAIN && p[0] == p[1])
+						{
+							sure.put(Integer.parseInt(k.substring(k.indexOf(':') + 1)), p[0]);
+						}
+					});
+				}
+				Integer[] ours = sure.values().toArray(new Integer[0]);
+				int good = 0;
+				int bad = 0;
+				for (int i = 0; i < ours.length; i++)
+				{
+					for (int j = i + 1; j < ours.length; j++)
+					{
+						good += ours[j] > ours[i] ? 1 : 0;
+						bad += ours[j] < ours[i] ? 1 : 0;
+					}
+				}
+				ordered = good > 0 && bad * 9 <= good;
+			}
+			return ordered;
+		}
+
+		/**
+		 * Quest Helper showed the step that is ours at was, and now shows this other one: the step of ours the player is at least at, or 0
+		 * when that does not say. Good enough to move on inside a part of a quest, not to end it.
+		 */
+		int left(String key, int was, int wasTheirs, int step)
+		{
+			int[] p = place == null || !ordered() ? null : place.get(key + ":" + step);
+			if (p == null || p.length < 4)
+			{
+				return 0;
+			}
+			if (p[2] >= RANGE)
+			{
+				return p[0] > was ? p[0] : 0;
+			}
+			return p[3] >= RANGE && p[1] > was && step > wasTheirs ? was + 1 : 0;
+		}
+
 		/** The one step of ours that this step of Quest Helper stands for, or 0. */
 		int only(String key, int step)
 		{

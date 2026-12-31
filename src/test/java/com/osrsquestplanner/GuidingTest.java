@@ -1031,7 +1031,9 @@ public class GuidingTest
 	public void onlyProbableWithoutProof()
 	{
 		Route r = visits();
-		assertEquals("never saw the visit itself", StepWatch.Sign.PROBABLY, watch(new StepWatch(), r, "after", 50));
+		assertEquals("never saw the visit itself", StepWatch.Sign.PROBABLY, watch(new StepWatch(), r, "after", 2 * StepWatch.CERTAIN - 1));
+		assertEquals("but it stays at one exact step after it: the player was further from the start", StepWatch.Sign.SURE, watch(new StepWatch(), r, "after", 2 * StepWatch.CERTAIN));
+		assertEquals("never saw it, and only the place fits", StepWatch.Sign.PROBABLY, watch(new StepWatch(), r, "place after", 50));
 		StepWatch w = new StepWatch();
 		watch(w, r, "inside", 3);
 		assertEquals("only the place fits", StepWatch.Sign.PROBABLY, watch(w, r, "place after", 50));

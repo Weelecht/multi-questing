@@ -20,6 +20,7 @@ class Route
 	final List<String> quests;
 	/** Something the player should know about this route, or null. */
 	final String notice;
+	private Guide guide;
 
 	private Route(RouteFile file, List<Line> lines, int[] first, List<String> quests, String notice)
 	{
@@ -30,8 +31,37 @@ class Route
 		this.notice = notice;
 	}
 
+	/** Whether the quest of this line has handed these out itself and still asks for them here: a key item, which stays with the player. */
+	boolean key(int line, int[] ids)
+	{
+		return line >= 0 && line < lines.size() && lines.get(line).kind == Line.Kind.STEP && guide != null && guide.key(lines.get(line).title, ids);
+	}
+
+	/**
+	 * Takes a quest's own key items out of what the plan puts away, as long as that quest asks for them again. The planner leaves them out
+	 * itself since 31 December 2026, except when there is no room; a route from before that says to bank them. When places run short the
+	 * list of the inventory still offers them, last of all.
+	 */
+	private static void keepKeys(RouteFile file, Guide guide)
+	{
+		Map<Integer, RouteFile.Stop> byNumber = new HashMap<>();
+		file.stops.forEach(s -> byNumber.put(s.n, s));
+		for (RouteFile.Stop stop : file.stops)
+		{
+			for (BankVisit b : stop.banks)
+			{
+				b.put.removeIf(p ->
+				{
+					RouteFile.Stop next = p.stop > 0 ? byNumber.get(p.stop) : null;
+					return next != null && next.visits.stream().anyMatch(v -> v.kind == null && guide.key(v.quest, guide.itemIds(p.item)));
+				});
+			}
+		}
+	}
+
 	static Route of(RouteFile file, Guide guide)
 	{
+		keepKeys(file, guide);
 		List<Line> lines = new ArrayList<>();
 		int[] first = new int[file.stops.size() + 1];
 		Set<String> quests = new LinkedHashSet<>();
@@ -105,7 +135,8 @@ class Route
 				plain = plain.endsWith(".") ? plain : plain + ".";
 				Making making = make ? Making.of(p.item, Math.max(1, p.quantity), uses, from, station, ways.size() > 1) : null;
 				String worked = make ? null : worked(p, from, station, uses, uses.stream().anyMatch(u -> "Rake".equalsIgnoreCase(u.name)) && (gather || "drop".equals(p.how)));
-				String words = (making != null ? making.text : worked != null ? worked : plain) + (p.needs.isEmpty() ? "" : " Needs " + String.join(", ", p.needs) + ".");
+				boolean home = make && HOME.matcher(from).find();
+				String words = (making != null ? making.text : worked != null ? worked : plain) + (home ? " It is in your own house." : "") + (p.needs.isEmpty() ? "" : " Needs " + String.join(", ", p.needs) + ".");
 				Line l = new Line(Line.Kind.PICKUP, s, -1, "shop".equals(p.how) ? "Buy first" : make ? "Make first" : "unplanned".equals(p.how) ? "Not planned" : "Get first", words, at, key);
 				l.making = making;
 				l.says = worked != null || (making != null && making.full);
@@ -120,6 +151,7 @@ class Route
 						l.tail = words.substring(cut + what.length());
 					}
 				}
+				l.pickup = p;
 				l.item = p.item;
 				l.quantity = p.quantity;
 				l.ids = guide.itemIds(p.item);
@@ -127,6 +159,7 @@ class Route
 				l.quests = p.quests;
 				l.seller = station;
 				l.make = make;
+				l.home = home;
 				l.gather = gather;
 				l.from = from;
 				l.guess = ways.size() > 1;
@@ -157,6 +190,7 @@ class Route
 					Line l = new Line(Line.Kind.STEP, s, v, visit.quest, step == null ? "Step " + n + ". This plugin does not have the text of it: look it up on the quest's page." : step.text, step == null ? null : step.spot(), "step|" + visit.quest + "|" + n);
 					l.quest = quest;
 					l.step = step;
+					l.home = step != null && step.home;
 					l.helpers = guide.helpers(visit.quest, visit.kind);
 					diaryMark(l, guide, visit, null);
 					lines.add(l);
@@ -170,6 +204,7 @@ class Route
 					lines.add(l);
 				}
 			}
+			atHome(lines, first[s]);
 			// The planner's bank visits, each at its place among the lines of this stop.
 			BankStep.add(lines, first[s], s, stop, guide);
 		}
@@ -192,6 +227,7 @@ class Route
 			: file.guide != null && !file.guide.isEmpty() && !file.guide.equals(guide.stamp) ? "This route was made with other quest data than the plugin has. A step may show the wrong text. Make the route and the plugin again."
 			: null;
 		Route route = new Route(file, lines, first, new ArrayList<>(quests), notice);
+		route.guide = guide;
 		route.findHandedOut();
 		route.findPrey(guide);
 		route.findAlike(guide);
@@ -340,13 +376,11 @@ class Route
 		}
 	}
 
-	/** For what the route gets as a drop: who drops it, see Hunt. The lines of a stop's pickups are in the order of the route file. */
+	/** For what the route gets as a drop: who drops it, see Hunt. */
 	private void findPrey(Guide guide)
 	{
 		for (int s = 0; s < file.stops.size(); s++)
 		{
-			List<RouteFile.Pickup> all = file.stops.get(s).pickups;
-			int next = 0;
 			for (int i = first[s]; i < first[s + 1]; i++)
 			{
 				Line l = lines.get(i);
@@ -354,15 +388,9 @@ class Route
 				{
 					continue;
 				}
-				// Each pickup has a line of its own. Found by its name, in case a line is ever left out.
-				while (next < all.size() && !java.util.Objects.equals(all.get(next).item, l.item))
+				if ("drop".equals(l.pickup.how))
 				{
-					next++;
-				}
-				RouteFile.Pickup p = next < all.size() ? all.get(next++) : null;
-				if (p != null && "drop".equals(p.how))
-				{
-					l.prey = guide.prey(p.item, p.from);
+					l.prey = guide.prey(l.pickup.item, l.pickup.from);
 				}
 			}
 		}
@@ -398,6 +426,50 @@ class Route
 		return pickup.item.equalsIgnoreCase(name) || overlap(ids, pickup.ids);
 	}
 
+	/** Furniture that players build in their own house, as the planner knows it (HOUSE in scripts/lib/supply.mjs). */
+	private static final java.util.regex.Pattern HOME = java.util.regex.Pattern.compile("^crafting table \\d|workbench$|easel$|^pluming stand$|^bench with | lectern$", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+	/**
+	 * What is made in the player's own house comes right before the step that is done there, or else the first one that uses it, and not on
+	 * arrival at the stop: that is a journey of its own, and a quest may allow it only by then. The wooden cats of The Great Brain Robbery
+	 * cannot be made before Rufus has asked for them. from: the first line of the stop, the last one so far.
+	 */
+	private static void atHome(List<Line> lines, int from)
+	{
+		for (Line l : new ArrayList<>(lines.subList(from, lines.size())))
+		{
+			if (l.kind != Line.Kind.PICKUP || !l.home)
+			{
+				continue;
+			}
+			Line before = null;
+			for (Line x : lines.subList(from, lines.size()))
+			{
+				if (x.step == null || (!l.quests.isEmpty() && !l.quests.contains(x.title)))
+				{
+					continue;
+				}
+				if (x.home)
+				{
+					before = x;
+					break;
+				}
+				before = before == null && x.step.items.stream().anyMatch(i -> same(l, i.name, i.ids)) ? x : before;
+			}
+			if (before != null)
+			{
+				lines.remove(l);
+				lines.add(lines.indexOf(before), l);
+			}
+		}
+	}
+
+	/** Where to go for a line: its own place, else its stop. Null for what is done in the player's own house. */
+	Spot spot(Line l)
+	{
+		return l.home ? null : l.spot != null ? l.spot : stop(l).spot();
+	}
+
 	/** The step at this stop that hands out what the pickup gets, or null. */
 	private Line handedOut(Line pickup, int stop)
 	{
@@ -407,6 +479,10 @@ class Route
 			if (l.step == null || l.helpers.isEmpty())
 			{
 				continue;
+			}
+			if (pickup.home && l.home && pickup.quests.contains(l.title))
+			{
+				return l;
 			}
 			for (Guide.Item item : l.step.items)
 			{

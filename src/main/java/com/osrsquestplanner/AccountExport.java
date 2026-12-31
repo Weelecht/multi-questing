@@ -132,8 +132,9 @@ class AccountExport
 	/**
 	 * bank: what was in it when the player last opened it, with normal items only, or null.
 	 * items: turns the content of a container into normal items and amounts.
+	 * places: by quest in progress { every step before this one is done, how many steps the quest has here }, see Behind.places.
 	 */
-	Copy make(Guide guide, Map<Integer, Integer> bank, Instant bankAt, Function<ItemContainer, Map<Integer, Integer>> items, Instant now)
+	Copy make(Guide guide, Map<Integer, Integer> bank, Instant bankAt, Function<ItemContainer, Map<Integer, Integer>> items, Map<String, int[]> places, Instant now)
 	{
 		JsonObject out = new JsonObject();
 		out.addProperty("format", FORMAT);
@@ -155,6 +156,15 @@ class AccountExport
 		out.add("quests", quests);
 		out.add("questProgress", progress(guide, quests));
 		out.add("questSigns", signs(guide, quests));
+		JsonObject at = new JsonObject();
+		places.forEach((id, p) ->
+		{
+			JsonArray two = new JsonArray();
+			two.add(p[0]);
+			two.add(p[1]);
+			at.add(id, two);
+		});
+		out.add("questPlaces", at);
 		JsonObject tasks = new JsonObject();
 		JsonObject claimed = new JsonObject();
 		diaries(tasks, claimed);
