@@ -49,15 +49,29 @@ class RouteFile
 		boolean boat;
 		/** The planner banks at this stop. */
 		boolean bank;
+		/** Its visits to a bank at this stop, each with what to take out and what to put away. Empty in a route from before 30 December 2026. */
+		List<BankVisit> banks;
 		/** Coins that go at this stop besides what its shops ask: fares, fees, what a quest takes. Empty in an older route. */
 		List<Pay> pay;
 		List<Pickup> pickups;
 		List<Visit> visits;
+		/** From the stop where the dramen or lunar staff has to be with you up to the stop that needs it; null otherwise, and in an older route. See Staff. */
+		StaffUse staff;
 
 		Spot spot()
 		{
 			return RouteFile.spot(at, false);
 		}
+	}
+
+	static class StaffUse
+	{
+		/** The number of the stop that needs the staff. */
+		int at;
+		/** "ring": a fairy ring on the way to that stop. "zanaris": the door to Zanaris there. */
+		String why;
+		/** The letters of the fairy ring, or null. */
+		String code;
 	}
 
 	static class Pay
@@ -87,10 +101,22 @@ class RouteFile
 		int[] at;
 		boolean about;
 		List<String> needs;
+		/** The quests it is for. Empty in an older route. */
+		List<String> quests;
 		/** For a shop: what one costs there at its usual stock, or 0 when the route does not say. */
 		int price;
 		/** What that shop takes when it is not coins, as the name of the item. */
 		String coin;
+		/** For something made: what it is made from, as many as this pickup takes in all. Empty when the route does not say. */
+		List<Use> uses;
+		/** For something made: the tools, by name. */
+		List<String> tools;
+	}
+
+	static class Use
+	{
+		String item;
+		int quantity;
 	}
 
 	static class Part
@@ -109,6 +135,12 @@ class RouteFile
 		List<Extra> extra;
 		List<Goal> train;
 		List<Goal> check;
+		/** For a diary task: its id, such as "KE1". Null in an older route and for everything else. */
+		String task;
+		/** For collecting a diary's reward: the name of the tier, such as "Karamja Easy". */
+		String reward;
+		/** For a trip that the planner put in to get things on the way: the names of those things. Null in an older route and for everything else. */
+		List<String> trip;
 		transient int[] numbers;
 	}
 
@@ -116,6 +148,9 @@ class RouteFile
 	{
 		String text;
 		int[] at;
+		/** As for a visit, for this line alone. */
+		String task;
+		String reward;
 	}
 
 	static class Goal
@@ -193,6 +228,11 @@ class RouteFile
 			s.place = clean(s.place);
 			s.area = clean(s.area);
 			s.travel = s.travel == null ? null : clean(s.travel);
+			if (s.staff != null)
+			{
+				s.staff.why = clean(s.staff.why);
+				s.staff.code = clean(s.staff.code);
+			}
 			s.pay = all(s.pay);
 			s.pay.removeIf(p -> p.coins <= 0);
 			for (Pay p : s.pay)
@@ -203,8 +243,11 @@ class RouteFile
 				p.item = p.item == null ? null : clean(p.item);
 			}
 			s.pickups = all(s.pickups);
-			// Every pickup, training and line of text becomes a line of its own, like a numbered step.
-			left = within(left - s.pickups.size());
+			s.banks = BankVisit.clean(s.banks);
+			// A bank visit is a bank at this stop, also in a route text that forgot the mark: BankStretch and the others go by it. Not a deposit box.
+			s.bank |= s.banks.stream().anyMatch(b -> !b.box);
+			// Every pickup, bank visit, training and line of text becomes a line of its own, like a numbered step.
+			left = within(left - s.pickups.size() - s.banks.size());
 			for (Pickup p : s.pickups)
 			{
 				p.item = clean(p.item);
@@ -216,6 +259,17 @@ class RouteFile
 				p.parts.removeIf(x -> x.item == null || x.stock <= 0);
 				p.needs = all(p.needs);
 				p.needs.replaceAll(RouteFile::clean);
+				p.quests = all(p.quests);
+				p.quests.replaceAll(RouteFile::clean);
+				p.uses = all(p.uses);
+				p.uses.removeIf(u -> u.item == null || u.item.isEmpty());
+				p.uses.forEach(u ->
+				{
+					u.item = clean(u.item);
+					u.quantity = Math.max(1, u.quantity);
+				});
+				p.tools = all(p.tools);
+				p.tools.replaceAll(RouteFile::clean);
 				p.price = Math.max(0, p.price);
 				p.coin = p.coin == null ? null : clean(p.coin);
 			}
@@ -225,6 +279,14 @@ class RouteFile
 				v.quest = clean(v.quest);
 				v.extra = all(v.extra);
 				v.extra.forEach(e -> e.text = clean(e.text));
+				v.extra.forEach(e -> e.task = e.task == null ? null : clean(e.task));
+				v.extra.forEach(e -> e.reward = e.reward == null ? null : clean(e.reward));
+				v.task = v.task == null ? null : clean(v.task);
+				v.reward = v.reward == null ? null : clean(v.reward);
+				if (v.trip != null)
+				{
+					v.trip = all(v.trip).stream().map(RouteFile::clean).collect(java.util.stream.Collectors.toList());
+				}
 				v.train = all(v.train);
 				v.train.forEach(g -> g.skill = clean(g.skill));
 				v.check = all(v.check);

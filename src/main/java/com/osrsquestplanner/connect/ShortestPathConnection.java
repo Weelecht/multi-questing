@@ -1,5 +1,6 @@
 package com.osrsquestplanner.connect;
 
+import java.awt.Color;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -22,6 +23,9 @@ import net.runelite.client.plugins.PluginManager;
  * Asks the Shortest Path plugin to draw a path from the player to a place, or to work one out between two places without drawing it.
  * A question can leave out a kind of teleport. Shortest Path has one set of settings for everything, and reads it when it starts on questions
  * while idle. So questions that leave out the same go together, and the others wait. All on the client thread.
+ *
+ * The same message can say how the path looks: its colour, and that it is a line. Shortest Path keeps that beside the player's own
+ * settings, in memory only, until the path is cleared: nothing of the player's is changed or saved.
  */
 @Singleton
 public class ShortestPathConnection extends Connection
@@ -35,6 +39,8 @@ public class ShortestPathConnection extends Connection
 	private static final int PATIENCE = 25;
 	/** Ticks that a path on screen may take. */
 	private static final int DRAWING = 3;
+	/** Ticks between two times that our path is drawn again because somebody else's came over it: the two never take turns faster. */
+	private static final int AGAIN = 5;
 
 	/** The answer to a question. */
 	public static class Walk
@@ -100,6 +106,17 @@ public class ShortestPathConnection extends Connection
 	/** Until when a path on screen may still be worked out: until then our settings are not read. */
 	private int drawing;
 	private boolean spoiled;
+	/** How our path is to look, in Shortest Path's own words for its settings. Empty for the look that the player chose there. */
+	private Map<String, Object> look = Collections.emptyMap();
+	/** The look that Shortest Path has from us now. */
+	private Map<String, Object> sentLook = Collections.emptyMap();
+	/** The path on screen is Quest Helper's own, for the quest that the plan is on: it looks like ours. */
+	private boolean theirs;
+	/** A message of our own is on its way. Everyone hears every message, and so do we. */
+	private boolean sending;
+	/** Somebody else put a path over ours or took ours away, and when ours was last drawn again for that. */
+	private boolean foreign;
+	private int againAt = -AGAIN;
 
 	@Inject
 	ShortestPathConnection(EventBus eventBus, PluginManager plugins)
@@ -126,6 +143,44 @@ public class ShortestPathConnection extends Connection
 		flying.values().removeIf(q -> q.id.startsWith(who));
 		waiting.values().removeIf(q -> q.id.startsWith(who));
 		answers.remove(who);
+	}
+
+	/**
+	 * How the path looks that we ask for: this colour, as a line, in the world, on the minimap and on the world map. Null for the look
+	 * that the player chose in Shortest Path. theirs: the path on screen is one that Quest Helper asks for while the plan is on that
+	 * quest, and looks the same. Said to Shortest Path with the path, never written into its settings.
+	 */
+	public void look(Color colour, boolean theirs)
+	{
+		Map<String, Object> wish = new HashMap<>();
+		if (colour != null)
+		{
+			wish.put("colourPath", colour);
+			wish.put("pathStyle", "Lines");
+		}
+		look = wish;
+		this.theirs = theirs;
+		// With the settings that are there now: only the look changes, and only when it is another one.
+		settings(sent);
+	}
+
+	private Map<String, Object> lookNow()
+	{
+		return ours || theirs ? look : Collections.emptyMap();
+	}
+
+	@Override
+	void send(String message, Map<String, Object> data)
+	{
+		sending = true;
+		try
+		{
+			super.send(message, data);
+		}
+		finally
+		{
+			sending = false;
+		}
 	}
 
 	/** Send what can be sent now. */
@@ -180,19 +235,21 @@ public class ShortestPathConnection extends Connection
 
 	private void settings(Set<String> off)
 	{
-		if (!off.equals(sent))
+		Map<String, Object> how = lookNow();
+		if (!off.equals(sent) || !how.equals(sentLook))
 		{
 			// Only settings: the path on screen stays as it is.
 			Map<String, Object> data = new HashMap<>();
-			data.put("config", config(off));
+			data.put("config", config(off, how));
 			send("path", data);
 			sent = off;
+			sentLook = how;
 		}
 	}
 
-	private static Map<String, Object> config(Set<String> off)
+	private static Map<String, Object> config(Set<String> off, Map<String, Object> how)
 	{
-		Map<String, Object> config = new HashMap<>();
+		Map<String, Object> config = new HashMap<>(how);
 		config.put(NOTHING, true);
 		off.forEach(o -> config.put(o, false));
 		return config;
@@ -211,6 +268,19 @@ public class ShortestPathConnection extends Connection
 	/** @return whether it was an answer to us */
 	public boolean hear(PluginMessage m)
 	{
+		if (!sending && NAMESPACE.equals(m.getNamespace()))
+		{
+			boolean cleared = "clear".equals(m.getName());
+			if (cleared)
+			{
+				// Somebody else, such as Quest Helper, took the path away, and with it all that we had asked of the settings. Said again when due.
+				sent = Collections.emptySet();
+				sentLook = Collections.emptyMap();
+			}
+			// While our own path is on screen, the plan leads. Quest Helper may still have a quest open that the plan has left, and set
+			// to draw its own way it puts that over ours, or takes ours away when it closes. Then ours is drawn again: see spoiled().
+			foreign |= ours && (cleared || ("path".equals(m.getName()) && m.getData() != null && m.getData().get("target") != null));
+		}
 		Object id = !NAMESPACE.equals(m.getNamespace()) || !"result".equals(m.getName()) || m.getData() == null ? null : m.getData().get("id");
 		if (!(id instanceof String) || !((String) id).startsWith(MINE))
 		{
@@ -244,11 +314,21 @@ public class ShortestPathConnection extends Connection
 		return mine == null ? null : mine.poll();
 	}
 
-	/** Whether the path on screen was worked out again just while a teleport was left out for a question. Says so once. */
+	/**
+	 * Whether the path on screen is not ours any more although we asked for one: it was worked out again just while a teleport was left
+	 * out for a question, or somebody else put theirs over it or cleared it. Says so once, and for somebody else's path not more often
+	 * than every few ticks, so that two plugins never take turns.
+	 */
 	public boolean spoiled()
 	{
 		boolean was = spoiled;
 		spoiled = false;
+		if (foreign && ours && now - againAt >= AGAIN)
+		{
+			foreign = false;
+			againAt = now;
+			was = true;
+		}
 		return was;
 	}
 
@@ -259,6 +339,7 @@ public class ShortestPathConnection extends Connection
 		flying.clear();
 		answers.clear();
 		shown = Collections.emptySet();
+		theirs = false;
 		settings(shown);
 	}
 
@@ -267,9 +348,11 @@ public class ShortestPathConnection extends Connection
 	{
 		Map<String, Object> data = new HashMap<>();
 		data.put("target", target);
-		if (!off.isEmpty() || !sent.isEmpty())
+		// Ours from here on, so with our look.
+		Map<String, Object> how = look;
+		if (!off.isEmpty() || !sent.isEmpty() || !how.isEmpty() || !sentLook.isEmpty())
 		{
-			data.put("config", config(off));
+			data.put("config", config(off, how));
 		}
 		// It cancels all questions. Those are asked again after it.
 		Map<String, Question> again = new LinkedHashMap<>();
@@ -280,8 +363,10 @@ public class ShortestPathConnection extends Connection
 		flying.clear();
 		shown = new HashSet<>(off);
 		sent = shown;
+		sentLook = how;
 		drawing = now + DRAWING;
 		spoiled = false;
+		foreign = false;
 		ours = true;
 		send("path", data);
 	}
@@ -294,8 +379,10 @@ public class ShortestPathConnection extends Connection
 			return false;
 		}
 		ours = false;
+		foreign = false;
 		shown = Collections.emptySet();
 		sent = shown;
+		sentLook = Collections.emptyMap();
 		send("clear", new HashMap<>());
 		return true;
 	}

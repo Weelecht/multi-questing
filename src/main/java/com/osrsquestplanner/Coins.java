@@ -215,7 +215,7 @@ final class Coins
 	 */
 	private static int missing(Line l, Bag bag, Map<String, Integer> spare)
 	{
-		if (l.ids.length == 0)
+		if (l.has().length == 0)
 		{
 			// The plugin cannot see this item: count all of it.
 			return l.quantity;
@@ -228,7 +228,7 @@ final class Coins
 		if (left == null)
 		{
 			// A route that says how many to own counts the bank; an older one only what is carried.
-			int have = l.stock > 0 ? bag.owned(l.ids) : bag.carried(l.ids);
+			int have = l.stock > 0 ? bag.owned(l.has()) : bag.carried(l.has());
 			for (Map.Entry<Integer, ShopList.Pack> e : Packs.ALL.entrySet())
 			{
 				if (has(l.ids, e.getValue().item))

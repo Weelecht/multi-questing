@@ -21,13 +21,20 @@ public class GoalTest
 	private static final Spot SHOP = new Spot(3014, 3224, 0);
 	private static final Spot BANK = new Spot(3093, 3243, 0);
 	/** A small guide of its own, with two shops: one with a keeper and an assistant, one that is a chest. */
-	private static final Guide GUIDE = Guide.read(GSON, new StringReader("{\"format\":\"osrs-quest-planner-guide\",\"version\":1,\"stamp\":\"test\",\"items\":{\"Feather\":[314],\"Rope\":[954]},"
+	private static final Guide GUIDE = Guide.read(GSON, new StringReader("{\"format\":\"osrs-quest-planner-guide\",\"version\":1,\"stamp\":\"test\",\"items\":{\"Feather\":[314],\"Rope\":[954],\"Bow string\":[1777],\"Flax\":[1779],\"Knife\":[946],\"Lemon\":[2102],\"Lemon slices\":[2106],\"Oak logs\":[1521]},"
+		+ "\"stations\":{\"Spinning wheel\":{\"objects\":[14889],\"option\":\"Spin\"},\"Aggie\":{\"npcs\":[120],\"option\":\"Talk-to\"},\"Oak tree\":{\"objects\":[10820],\"option\":\"Chop down\"},"
+		+ "\"Furnace\":{\"objects\":[24009],\"option\":\"Smelt\",\"spots\":[[2976,3369,0],[3225,3240,0],[3190,3250,0]]},\"Lamp oil still\":{\"objects\":[5909],\"spots\":[[2933,3212,0]]}},"
+		+ "\"makes\":{\"Lemon slices\":[{\"uses\":[{\"item\":\"Lemon\"}],\"tools\":[\"Knife\"]}],\"Rope\":[{\"uses\":[{\"item\":\"Flax\",\"quantity\":4}],\"at\":\"Cooking range\"}],"
+		+ "\"Knife\":[{\"uses\":[{\"item\":\"Fire rune\"},{\"item\":\"Feather\"}]},{\"uses\":[{\"item\":\"Feather\"},{\"item\":\"Rope\"}]},{\"uses\":[{\"item\":\"Flax\"}],\"at\":\"Spinning wheel\"},{\"uses\":[{\"item\":\"Lemon\"}],\"at\":\"Furnace\"},null]},"
 		+ "\"shops\":{\"Gerrant's Fishy Business.\":{\"npcs\":[2891,2892],\"option\":\"Trade\"},\"Culinaromancer's Chest\":{\"objects\":[12309],\"option\":\"Buy-food\"},\"Blue Moon Inn\":{\"npcs\":[1312]}},"
-		+ "\"quests\":[{\"name\":\"Rune Mysteries\",\"steps\":[{\"n\":1,\"text\":\"Talk to Duke Horacio in Lumbridge Castle.\",\"at\":[3210,3222,1]},{\"n\":2,\"text\":\"Bring the talisman to Sedridor.\",\"at\":[3104,9571,0]}]}]}"));
+		+ "\"quests\":[{\"name\":\"Rune Mysteries\",\"steps\":[{\"n\":1,\"text\":\"Talk to Duke Horacio in Lumbridge Castle.\",\"at\":[3210,3222,1]},{\"n\":2,\"text\":\"Bring the talisman to Sedridor.\",\"at\":[3104,9571,0]}]},"
+		+ "{\"name\":\"Sheep Shearer\",\"steps\":[{\"n\":1,\"text\":\"Talk to Fred the Farmer.\",\"at\":[3190,3273,0]},{\"n\":2,\"text\":\"Tie up the sheep.\",\"at\":[3093,3250,0],\"items\":[{\"name\":\"Rope\",\"quantity\":1,\"ids\":[954]}]}]}]}"));
 	private static final String AT_SHOP = "\"from\":\"Gerrant's Fishy Business.\",\"at\":[3014,3224,0]";
 
 	private final TestData.Game game = new TestData.Game();
 	private Goal goal;
+	/** What the game shows of the kind of thing a pickup without a place is made at, or null. */
+	private Spot seen;
 
 	private static String get(String item, int quantity, int stock, String how, String more)
 	{
@@ -47,7 +54,7 @@ public class GoalTest
 		t.advance(game);
 		t.look(game);
 		Line get = t.toGetFirst();
-		goal = Goal.of(t, game, goal, shopOpen, bankOpen, BANK, get == null || get.seller == null ? null : get.seller.option);
+		goal = Goal.of(t, game, goal, shopOpen, bankOpen, BANK, get == null || get.seller == null ? null : get.seller.option, seen);
 		return goal;
 	}
 
@@ -158,13 +165,201 @@ public class GoalTest
 		game.here = new Spot(3100, 3100, 0);
 		g = tick(part);
 		assertEquals(Goal.Kind.GET, g.kind);
-		assertEquals("ten to carry", 10, g.more);
+		assertEquals("six are in the bank: four more to buy", 4, g.more);
+		assertEquals("Buy 4 Feather at Gerrant's Fishy Business. You have 6 already, in your bank.", g.text());
 		// Without a known bank place the box still says it, and no path leads to the shop.
 		game.bank.put(FEATHER, 10);
-		Goal nowhere = Goal.of(part, game, null, false, false, null, null);
+		Goal nowhere = Goal.of(part, game, null, false, false, null, null, null);
 		assertEquals(Goal.Kind.BANK, nowhere.kind);
 		assertNull(nowhere.spot);
-		assertTrue(nowhere.holds);
+		assertFalse("never held without a way to go", nowhere.holds);
+		assertEquals("Feather is in your bank, and no bank is near. Take 10 out at the next bank you pass.", nowhere.note);
+		assertEquals("the words are about the bank, never about the shop", nowhere.note, nowhere.text());
+	}
+
+	private static String stop(int n, String place, String at, boolean bank, String pickups, String quest, String steps)
+	{
+		return "{\"n\":" + n + ",\"place\":\"" + place + "\",\"at\":" + at + ",\"travel\":\"Walk\"" + (bank ? ",\"bank\":true" : "") + ",\"pickups\":[" + pickups + "],\"visits\":[{\"quest\":\"" + quest + "\",\"steps\":\"" + steps + "\"}]}";
+	}
+
+	private static Tracker stops(String... stops)
+	{
+		return new Tracker(Route.of(RouteFile.parse(GSON, "{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[" + String.join(",", stops) + "]}"), GUIDE));
+	}
+
+	/** A rope bought in Port Sarim; the step that asks for it is in Draynor, where the route passes a bank first. */
+	private static Tracker forLater()
+	{
+		return stops(stop(1, "Lumbridge", "[3210,3222,0]", false, get("Rope", 1, 1, "shop", AT_SHOP), "Sheep Shearer", "1"), stop(2, "Draynor", "[3093,3243,0]", true, "", "Sheep Shearer", "2"));
+	}
+
+	/** The same, but the next bank of the route comes only after the step that asks for the rope. */
+	private static Tracker forNow()
+	{
+		return stops(stop(1, "Lumbridge", "[3210,3222,0]", false, get("Rope", 1, 1, "shop", AT_SHOP), "Sheep Shearer", "1"), stop(2, "Draynor", "[3093,3243,0]", false, "", "Sheep Shearer", "2"),
+			stop(3, "Varrock", "[3185,3436,0]", true, "", "Rune Mysteries", "1"));
+	}
+
+	/** What lies in the bank holds the route only when it is needed before the route passes a bank, and never without a way to go. */
+	@Test
+	public void theBankHoldsOnlyWhenItIsNeededBeforeTheNextBank()
+	{
+		game.here = new Spot(3100, 3100, 0);
+		game.bank = new HashMap<>();
+		game.bank.put(ROPE, 1);
+		// The route passes a bank before the rope is used: it is taken out there, and the purchase is passed over.
+		Tracker later = forLater();
+		assertFalse(later.neededBeforeBank(1));
+		Goal asked = Goal.of(later, game, null, false, false, BANK, null, null);
+		assertEquals(Goal.Kind.BANK, asked.kind);
+		assertFalse(asked.holds);
+		assertNull(asked.spot);
+		assertEquals("Rope is in your bank. It is not needed before the next bank.", asked.note);
+		assertSame(Goal.STEP, tick(later));
+		later.done();
+		tick(later);
+		tick(later);
+		assertSame(Goal.STEP, tick(later));
+		assertEquals("the purchase is not asked for", Line.Kind.STEP, later.current().kind);
+		// Needed before the next bank: the way leads to the bank now.
+		Tracker now = forNow();
+		assertTrue(now.neededBeforeBank(1));
+		goal = null;
+		Goal g = tick(now);
+		assertEquals(Goal.Kind.BANK, g.kind);
+		assertTrue(g.holds);
+		assertTrue(g.spot.same(BANK));
+		// No bank near: said, and nothing is held.
+		Goal far = Goal.of(now, game, null, false, false, null, null, null);
+		assertFalse(far.holds);
+		assertNull(far.spot);
+		assertEquals("Rope is in your bank, and no bank is near. Take it out at the next bank you pass.", far.note);
+		// With the bank's window open it is the thing to do, wherever that bank is.
+		assertTrue(Goal.of(now, game, null, false, true, null, null, null).there);
+		// On the journey to a stop where the route passes a bank: taken out on arrival, not on a detour before it.
+		Tracker there = stops(stop(1, "Draynor", "[3093,3243,0]", true, get("Rope", 1, 1, "shop", AT_SHOP), "Sheep Shearer", "2"));
+		assertTrue("the step at its own stop asks for it", there.neededBeforeBank(1));
+		goal = null;
+		g = tick(there);
+		assertEquals(Goal.Kind.BANK, g.kind);
+		assertFalse(g.holds);
+		assertNull(g.spot);
+		assertEquals("Rope is in your bank. Take it out at the bank in Draynor.", g.note);
+		assertEquals("in place of the line's own words, which say to buy it", g.note, g.text());
+		there.done();
+		g = tick(there);
+		assertEquals(Line.Kind.PICKUP, there.current().kind);
+		assertTrue("arrived: now the bank is the goal", g.holds && g.spot.same(BANK));
+		assertEquals("Take Rope out of the bank.", g.text());
+		// A route without marks: a bank beside the stop counts, once the tracker knows where the banks are.
+		Tracker plain = route(get("Feather", 10, 10, "shop", AT_SHOP));
+		assertFalse(plain.bankAt(0));
+		plain.banks(Banks.load(GSON));
+		assertTrue("Lumbridge castle has a bank", plain.bankAt(0));
+	}
+
+	/** Bought and put in the bank beside the shop: not lost while it is still owned, unless it is needed before the next bank. */
+	@Test
+	public void whatIsPutInTheBankIsNotLost()
+	{
+		for (boolean needed : new boolean[]{false, true})
+		{
+			Tracker t = needed ? forNow() : forLater();
+			game.here = new Spot(3016, 3226, 0);
+			game.bag.clear();
+			game.bank = new HashMap<>();
+			goal = null;
+			t.done();
+			assertEquals(Goal.Kind.GET, tick(t).kind);
+			game.bag.put(ROPE, 1);
+			tick(t);
+			tick(t);
+			assertEquals(Line.Kind.STEP, t.current().kind);
+			// Into the bank, a few steps from the shop.
+			game.bag.clear();
+			game.bank.put(ROPE, 1);
+			tick(t);
+			tick(t);
+			Goal g = tick(t);
+			if (needed)
+			{
+				assertEquals("a step asks for it before the next bank: take it out again", Line.Kind.PICKUP, t.current().kind);
+				assertEquals(Goal.Kind.BANK, g.kind);
+				assertEquals("Take Rope out of the bank.", g.text());
+			}
+			else
+			{
+				assertEquals("still owned, and the route passes a bank before it is used", Line.Kind.STEP, t.current().kind);
+				assertSame(Goal.STEP, g);
+				// Sold back or dropped: that is lost.
+				game.bank.clear();
+				tick(t);
+				tick(t);
+				g = tick(t);
+				assertEquals(Line.Kind.PICKUP, t.current().kind);
+				assertEquals(Goal.Kind.GET, g.kind);
+			}
+		}
+	}
+
+	/** The whole test route with everything in the bank: no line holds the player without a way to go. */
+	@Test
+	public void theTestRouteNeverHoldsAtTheBankWithoutAWay() throws Exception
+	{
+		String text = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("demo/test-route.txt")), java.nio.charset.StandardCharsets.UTF_8);
+		Route r = Route.of(RouteFile.parse(GSON, text.trim()), TestData.GUIDE);
+		Banks banks = Banks.load(GSON);
+		TestData.Game all = new TestData.Game()
+		{
+			@Override
+			public int carried(int[] ids)
+			{
+				return 0;
+			}
+
+			@Override
+			public int owned(int[] ids)
+			{
+				return ids.length > 0 ? 1000 : 0;
+			}
+
+			@Override
+			public boolean bankSeen()
+			{
+				return true;
+			}
+		};
+		Tracker t = new Tracker(r);
+		t.banks(banks);
+		java.util.Map<String, Integer> n = new java.util.TreeMap<>();
+		for (int i = 0; i < r.lines.size(); i++)
+		{
+			Line l = r.lines.get(i);
+			if (l.kind != Line.Kind.PICKUP || !l.banked(all))
+			{
+				continue;
+			}
+			n.merge("in the bank", 1, Integer::sum);
+			if (!t.neededBeforeBank(i))
+			{
+				n.merge("passed over: a bank comes before it is used", 1, Integer::sum);
+				continue;
+			}
+			for (int at : r.firstLine(l.stop) == i ? new int[]{i} : new int[]{r.firstLine(l.stop), i})
+			{
+				t.jump(at);
+				all.here = r.lines.get(at).kind == Line.Kind.TRAVEL && at > 0 ? r.file.stops.get(Math.max(0, l.stop - 1)).spot() : r.stop(l).spot();
+				Banks.Bank b = banks.nearest(all.here);
+				Goal g = Goal.of(t, all, null, false, false, b == null ? null : b.at, null, null);
+				if (g.get != l)
+				{
+					continue;
+				}
+				assertTrue(r.number(l) + " " + l.text, !g.holds || g.spot != null || g.there);
+				n.merge((at == i ? "at the stop: " : "on the journey: ") + (g.holds ? "leads to the bank" : b == null ? "said only, no bank near" : "said only, taken out at the stop's bank"), 1, Integer::sum);
+			}
+		}
+		System.out.println("TEST ROUTE, in the bank: " + n);
 	}
 
 	/** Dropped, sold back or banked again while still at the shop: it is to get again. Not after leaving, and not after Done. */
@@ -319,7 +514,7 @@ public class GoalTest
 		game.bank = new HashMap<>();
 		game.bank.put(FEATHER, 500);
 		Goal g = tick(t);
-		assertEquals("Buy 5 Feather at Gerrant's Fishy Business..", g.get.text);
+		assertEquals("Buy 5 Feather at Gerrant's Fishy Business.", g.get.text);
 		assertEquals(Goal.Kind.GET, g.kind);
 		assertTrue(g.holds && g.spot.same(SHOP));
 		assertEquals(5, g.more);
@@ -360,6 +555,257 @@ public class GoalTest
 		assertEquals("a shop without a known seller still has a place to go to", "Feather", g.get.item);
 		assertTrue(g.holds);
 		assertNull(g.note);
+	}
+
+	/** Something to make is a goal like a purchase: the way leads to the wheel, which is marked, until the made thing is carried. */
+	@Test
+	public void aThingToMakeIsAGoalLikeAPurchase()
+	{
+		Tracker t = route("{\"item\":\"Bow string\",\"quantity\":2,\"stock\":2,\"how\":\"make\",\"from\":\"Spinning wheel\",\"at\":[3209,3213,1],\"uses\":[{\"item\":\"Flax\",\"quantity\":2}],\"tools\":[\"Knife\"]}",
+			"{\"item\":\"Rope\",\"stock\":1,\"how\":\"make\",\"from\":\"Aggie\",\"at\":[3086,3258,0]}", "{\"item\":\"Feather\",\"stock\":1,\"how\":\"make\",\"from\":\"Tannery\",\"at\":[3275,3191,0]}");
+		game.here = new Spot(3100, 3100, 0);
+		Goal g = tick(t);
+		assertEquals("still on the journey", Line.Kind.TRAVEL, t.current().kind);
+		assertEquals(Goal.Kind.GET, g.kind);
+		assertTrue(g.holds);
+		assertTrue("the path goes to the wheel", g.spot.same(new Spot(3209, 3213, 1)));
+		assertEquals("Make first", g.get.title);
+		assertEquals("Use the Flax on the Spinning wheel to make 2 Bow string. You also need the Knife.", g.get.text);
+		assertNull("the line says what to do at the wheel: no second line", g.note);
+		assertArrayEquals("the wheel is what gets the mark", new int[]{14889}, g.get.seller.objects);
+		assertEquals("Then: Talk to Duke Horacio in Lumbridge Castle", g.then);
+		assertEquals(2, g.get.uses.size());
+		assertEquals("Flax", g.get.uses.get(0).name);
+		assertEquals(2, g.get.uses.get(0).quantity);
+		assertArrayEquals(new int[]{1779}, g.get.uses.get(0).ids);
+		assertTrue(g.get.uses.get(1).tool);
+		// The box lists what it is made from and with, and what of that is missing.
+		t.done();
+		Bag bag = new Bag();
+		bag.carried(java.util.Collections.singletonMap(946, 1));
+		bag.bank(java.util.Collections.singletonMap(1779, 5));
+		Shown s = Shown.of(t, bag, game.here);
+		assertEquals("Make first", s.title);
+		assertEquals(java.util.Arrays.asList("2 Bow string", "2 Flax", "Knife (tool)"), s.needs.stream().map(Shown.Need::label).collect(java.util.stream.Collectors.toList()));
+		assertEquals(java.util.Arrays.asList(Bag.Have.MISSING, Bag.Have.BANK, Bag.Have.CARRIED), s.needs.stream().map(n -> n.have).collect(java.util.stream.Collectors.toList()));
+		// Done when the made thing is with the player, by itself.
+		game.here = new Spot(3209, 3214, 1);
+		assertTrue(tick(t).there);
+		game.bag.put(1777, 2);
+		tick(t);
+		g = tick(t);
+		assertEquals("the next thing to make, with a person", "Rope", g.get.item);
+		assertEquals("Talk to Aggie to make a Rope.", g.get.text);
+		assertArrayEquals(new int[]{120}, g.get.seller.npcs);
+		assertNull(g.note);
+		t.skip();
+		g = tick(t);
+		assertEquals("a place the plugin has no numbers for still leads there", "Make a Feather at: Tannery.", g.get.text);
+		assertNull(g.get.seller);
+		assertTrue(g.holds && g.spot.same(new Spot(3275, 3191, 0)));
+		assertNull(g.note);
+	}
+
+	/** Made on the spot, or at a thing of a kind that stands in many places: one line says how, and the nearest one in sight is the goal. */
+	@Test
+	public void aThingToMakeWithoutAPlaceSaysHowInOneLine()
+	{
+		game.here = new Spot(3100, 3100, 0);
+		Tracker t = route("{\"item\":\"Feather\",\"stock\":1,\"how\":\"make\",\"uses\":[{\"item\":\"Weeds\"},{\"item\":\"Pot\"}]}");
+		assertSame("on the journey the stop is the goal", Goal.STEP, tick(t));
+		t.done();
+		Goal g = tick(t);
+		assertEquals(Line.Kind.PICKUP, t.current().kind);
+		assertFalse("nothing is held back: the stop itself is where it is made", g.holds);
+		assertNull(g.spot);
+		assertEquals("Use the Weeds on the Pot to make a Feather.", g.get.text);
+		assertNull("the line says it: no second line", g.note);
+		// Made: the line is over by itself.
+		game.bag.put(FEATHER, 1);
+		tick(t);
+		assertSame(Goal.STEP, tick(t));
+		assertEquals(Line.Kind.STEP, t.current().kind);
+		game.bag.clear();
+		// An older route says neither: the item's one recipe does.
+		assertEquals("Use the Knife on the Lemon to make Lemon slices.", note("{\"item\":\"Lemon slices\",\"stock\":1,\"how\":\"make\"}"));
+		assertEquals("the recipe names the place", "Make 3 Rope at: Cooking range. You need: 12 Flax.", note("{\"item\":\"Rope\",\"quantity\":3,\"stock\":3,\"how\":\"make\"}"));
+		assertEquals("4 for each of the 3", 12, route("{\"item\":\"Rope\",\"quantity\":3,\"stock\":3,\"how\":\"make\"}").route.lines.get(1).uses.get(0).quantity);
+		assertEquals("Make a Feather at: Fire Altar. You need: Flax, Rope and Knife.", note("{\"item\":\"Feather\",\"how\":\"make\",\"from\":\"Fire Altar\",\"uses\":[{\"item\":\"Flax\"},{\"item\":\"Rope\"},{\"item\":\"Knife\"}]}"));
+		assertEquals("Talk to Aggie to make a Feather.", note("{\"item\":\"Feather\",\"how\":\"make\",\"from\":\"Aggie\"}"));
+		// Several ways to make it: the one at the place the route names, and without a place the plain one in the hand, as an example.
+		assertEquals("Use the Flax on the Spinning wheel to make a Knife.", note("{\"item\":\"Knife\",\"how\":\"make\",\"from\":\"Spinning wheel\"}"));
+		assertEquals("the spell with runes comes last", "For example: use the Feather on the Rope to make a Knife.", note("{\"item\":\"Knife\",\"how\":\"make\"}"));
+		assertEquals("no way to make it there is known: nothing is made up", "Talk to Aggie to make a Knife.", note("{\"item\":\"Knife\",\"how\":\"make\",\"from\":\"Aggie\"}"));
+		Tracker example = route("{\"item\":\"Knife\",\"how\":\"make\"}");
+		example.done();
+		assertTrue(example.current().guess);
+		assertEquals("one way of several is not a list of what is missing", java.util.Collections.singletonList("Knife"), Shown.of(example, new Bag(), game.here).needs.stream().map(n -> n.name).collect(java.util.stream.Collectors.toList()));
+		assertFalse(route("{\"item\":\"Knife\",\"how\":\"make\",\"from\":\"Spinning wheel\"}").route.lines.get(1).guess);
+		assertEquals("Make a Feather. | Make it here. Press Done when you have it.", note("{\"item\":\"Feather\",\"how\":\"make\"}"));
+		assertEquals("Make a Feather. You need: Knife.", note("{\"item\":\"Feather\",\"how\":\"make\",\"tools\":[\"Knife\"]}"));
+		assertEquals("Chop down the Oak tree for 6 Oak logs.", note("{\"item\":\"Oak logs\",\"quantity\":6,\"how\":\"gather\",\"from\":\"Oak tree\"}"));
+		assertEquals("Get Feather, dropped by Chicken. | Where to get this is not known. Press Done when you have it.", note("{\"item\":\"Feather\",\"how\":\"drop\",\"from\":\"Chicken\"}"));
+		// A wheel of the right kind in sight: that is where the way leads, and it is marked.
+		goal = null;
+		Tracker wheel = route("{\"item\":\"Bow string\",\"stock\":1,\"how\":\"make\",\"from\":\"Spinning wheel\",\"uses\":[{\"item\":\"Flax\"}]}");
+		wheel.done();
+		assertNull(tick(wheel).note);
+		assertEquals("Use the Flax on the Spinning wheel to make a Bow string.", wheel.current().text);
+		seen = new Spot(3112, 3100, 0);
+		g = tick(wheel);
+		assertTrue(g.holds);
+		assertTrue(g.spot.same(seen) && g.place.same(seen));
+		assertNull(g.note);
+		game.here = new Spot(3111, 3100, 0);
+		g = tick(wheel);
+		assertTrue(g.there);
+		assertNull("at the wheel there is no more way to show", g.spot);
+		assertNull(g.note);
+		seen = null;
+	}
+
+	/** What is bought to make something of is used up in the making: the purchase does not come back when it is gone. */
+	@Test
+	public void whatGoesIntoTheMakingIsNotLost()
+	{
+		Tracker t = route(get("Flax", 1, 1, "shop", AT_SHOP), "{\"item\":\"Bow string\",\"stock\":1,\"how\":\"make\",\"uses\":[{\"item\":\"Flax\"}]}");
+		game.here = SHOP;
+		t.done();
+		assertEquals("Flax", tick(t).get.item);
+		game.bag.put(1779, 1);
+		tick(t);
+		tick(t);
+		assertEquals("bought: now to make the string", "Bow string", t.current().item);
+		assertNull(tick(t).note);
+		assertEquals("Make a Bow string. You need: Flax.", t.current().text);
+		// Spun: the flax is gone and the string is there.
+		game.bag.clear();
+		game.bag.put(1777, 1);
+		tick(t);
+		tick(t);
+		tick(t);
+		assertEquals(Line.Kind.STEP, t.current().kind);
+		assertSame(Goal.STEP, tick(t));
+		// While the string is still to make, the flax that went into a failed try does not come back either.
+		goal = null;
+		Tracker again = route(get("Flax", 1, 1, "shop", AT_SHOP), "{\"item\":\"Bow string\",\"stock\":1,\"how\":\"make\",\"uses\":[{\"item\":\"Flax\"}]}");
+		game.bag.clear();
+		again.done();
+		tick(again);
+		game.bag.put(1779, 1);
+		tick(again);
+		tick(again);
+		game.bag.clear();
+		tick(again);
+		tick(again);
+		assertEquals("Bow string", tick(again).get.item);
+	}
+
+	/** A route that names no place for a furnace: the one beside the stop, from the plugin's own list. */
+	@Test
+	public void theFurnaceBesideTheStopIsWhereItIsMade()
+	{
+		game.here = new Spot(3100, 3100, 0);
+		Tracker t = route("{\"item\":\"Feather\",\"stock\":1,\"how\":\"make\",\"from\":\"Furnace\",\"uses\":[{\"item\":\"Rope\"}]}", "{\"item\":\"Rope\",\"stock\":1,\"how\":\"make\",\"from\":\"Lamp oil still\"}",
+			"{\"item\":\"Knife\",\"stock\":1,\"how\":\"make\",\"from\":\"Furnace\"}", "{\"item\":\"Oak logs\",\"how\":\"gather\",\"from\":\"Oak tree\"}");
+		Line furnace = t.route.lines.get(1);
+		assertTrue("the nearest of the three, 18 tiles from the stop", furnace.spot.same(new Spot(3225, 3240, 0)));
+		assertEquals("the line keeps the name it had without a place", "get|Feather|1|", furnace.key.substring(0, 14));
+		assertFalse(furnace.key.contains("3225"));
+		Goal g = tick(t);
+		assertTrue(g.holds && g.spot.same(furnace.spot));
+		assertEquals("Use the Rope on the Furnace to make a Feather.", g.get.text);
+		assertNull(g.note);
+		assertNull("the only one in the list, but far away: the list need not be whole", t.route.lines.get(2).spot);
+		assertTrue(t.route.lines.get(3).spot.same(furnace.spot));
+		assertEquals("the way that is made at the furnace", "Lemon", t.route.lines.get(3).uses.get(0).name);
+		assertNull("a tree without a list of places: the one in sight is looked for", t.route.lines.get(4).spot);
+		// No furnace within 30 tiles of the stop: none is made up.
+		Guide.Shop far = new Guide.Shop();
+		far.spots = new int[][]{{2976, 3369, 0}, {3300, 3300, 0}};
+		assertNull(far.beside(new Spot(3210, 3222, 0)));
+		assertNull(far.beside(null));
+		assertNull(new Guide.Shop().beside(new Spot(3210, 3222, 0)));
+	}
+
+	/** What the box says for a pickup without a place, once it is the line in the box: its words, and after a bar the second line when there is one. */
+	private String note(String pickup)
+	{
+		goal = null;
+		Tracker t = route(pickup);
+		t.done();
+		Goal g = tick(t);
+		assertFalse(g.holds);
+		return g.note == null ? g.get.text : g.get.text + " | " + g.note;
+	}
+
+	/**
+	 * The whole test route: each thing to get is a line of its own, and each either leads to a place or says in one line that it is made or
+	 * gathered on the spot. The numbers are printed, since the route changes whenever the planner does.
+	 */
+	@Test
+	public void everyThingToGetInTheTestRouteLeadsSomewhereOrIsDoneOnTheSpot() throws Exception
+	{
+		String text = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("demo/test-route.txt")), java.nio.charset.StandardCharsets.UTF_8);
+		RouteFile file = RouteFile.parse(GSON, text.trim());
+		Route r = Route.of(file, TestData.GUIDE);
+		Tracker t = new Tracker(r);
+		java.util.Map<String, Integer> n = new java.util.TreeMap<>();
+		java.util.List<String> lost = new java.util.ArrayList<>();
+		java.util.Set<String> placeless = new java.util.TreeSet<>();
+		java.util.Set<String> found = new java.util.TreeSet<>();
+		java.util.List<RouteFile.Pickup> asked = file.stops.stream().flatMap(s -> s.pickups.stream()).collect(java.util.stream.Collectors.toList());
+		int lines = 0;
+		for (int i = 0; i < r.lines.size(); i++)
+		{
+			Line l = r.lines.get(i);
+			if (l.kind != Line.Kind.PICKUP)
+			{
+				continue;
+			}
+			RouteFile.Pickup p = asked.get(lines);
+			lines++;
+			assertEquals(p.item, l.item);
+			String kind = l.make ? "made" : l.gather ? "gathered" : l.title.equals("Buy first") ? "bought" : "picked up or other";
+			n.merge(kind, 1, Integer::sum);
+			t.jump(i);
+			Goal g = Goal.of(t, game, null, false, false, null, l.seller == null ? null : l.seller.option, null);
+			assertSame(l, g.get);
+			if (l.spot != null)
+			{
+				n.merge(kind + ", leads to a place", 1, Integer::sum);
+				if (p.at == null)
+				{
+					n.merge("place from the plugin's own list", 1, Integer::sum);
+					Spot stop = file.stops.get(l.stop).spot();
+					found.add(l.item + " (" + l.from + (stop == null ? "" : ", " + stop.distance(l.spot) + " tiles from the stop") + ")");
+				}
+				n.merge(l.seller != null ? "with something to mark there" : "place only", 1, Integer::sum);
+				// A kind of thing that the route does not name exactly, such as "Pickaxe", is seen through the step that asks for it.
+				assertTrue(l.text, l.has().length == 0 ? !g.holds : g.holds && g.spot.same(l.spot));
+				continue;
+			}
+			assertFalse(g.holds);
+			String says = Goal.onTheSpot(l);
+			// Said by the line itself, or in one more line.
+			if (!l.says && (says == null || (!says.startsWith("Make ") && !says.startsWith("Get it here"))))
+			{
+				lost.add(r.number(l) + " " + l.text);
+				continue;
+			}
+			n.merge(kind + ", on the spot", 1, Integer::sum);
+			if (!l.from.isEmpty())
+			{
+				placeless.add(l.item + " (" + l.from + (l.seller != null ? ", marked and led to once in sight" : "") + ")");
+			}
+			n.merge(l.guess ? "says one way of several" : "says the way or nothing", 1, Integer::sum);
+			n.merge(l.seller != null ? "on the spot, leads to the nearest one in sight" : !l.uses.isEmpty() ? "on the spot, says what from" : "on the spot, says only that", 1, Integer::sum);
+		}
+		System.out.println("TEST ROUTE, things to get: " + lines + " " + n);
+		System.out.println("TEST ROUTE, at a named place without a place: " + placeless);
+		System.out.println("TEST ROUTE, place from the plugin's own list: " + found);
+		assertEquals("each thing to get is a line of its own", file.stops.stream().mapToInt(s -> s.pickups.size()).sum(), lines);
+		assertTrue("neither a place nor a word on how: " + lost, lost.isEmpty());
 	}
 
 	/** The test route in the demo folder: every purchase with a place leads there first. */

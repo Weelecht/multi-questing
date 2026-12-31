@@ -43,6 +43,7 @@ import javax.swing.JToggleButton;
 import javax.swing.JViewport;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.Scrollable;
+import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.View;
@@ -85,7 +86,7 @@ class PlannerRoutePanel extends PluginPanel
 
 	private enum Tab
 	{
-		STOPS, QUESTS, ABOUT
+		STOPS, QUESTS, ITEMS, ABOUT
 	}
 
 	private final PlannerRoutePlugin.Actions actions;
@@ -101,6 +102,12 @@ class PlannerRoutePanel extends PluginPanel
 	private final JPanel controls = new JPanel(new GridLayout(1, 3, 4, 4));
 	private final JButton undo;
 	private final JButton next;
+	/** Quest Helper goes to the quest of the route. */
+	private final JButton toQuest;
+	/** Its colour at rest, and whether it should draw the eye now. */
+	private final Color toQuestFace;
+	private boolean flash;
+	private final Timer pulse = new Timer(100, e -> pulse());
 	private final JComponent goOn;
 	private final JTextField search = new JTextField();
 	/** The part that stays in sight. */
@@ -111,6 +118,7 @@ class PlannerRoutePanel extends PluginPanel
 	private final JToggleButton stopsTab;
 
 	private Tab tab = Tab.STOPS;
+	private final ItemsTab itemsTab = new ItemsTab();
 	private com.osrsquestplanner.View view;
 	private final List<StopRow> rows = new ArrayList<>();
 	/** Stops the player opened or closed by hand; the current stop is open unless closed. */
@@ -158,11 +166,43 @@ class PlannerRoutePanel extends PluginPanel
 		next = button("Done", "Tick this and go on", actions::done);
 		next.setFont(FontManager.getRunescapeBoldFont());
 		next.setForeground(GOOD);
-		next.setPreferredSize(new Dimension(FIXED, 30));
+		// Beside it stands Switch, 70 wide, with a gap of 4.
+		next.setPreferredSize(new Dimension(FIXED - 74, 30));
 		controls.setMaximumSize(new Dimension(Integer.MAX_VALUE, controls.getPreferredSize().height));
 		goOn = wide(button("Go on with the route", "Quest Helper shows the quest of the route again", actions::goOn));
-		// The buttons before the words, so that they stay in place whatever the words are.
-		top.add(wide(next));
+		toQuest = new JButton(StepOverlay.SWITCH)
+		{
+			@Override
+			public String getToolTipText(MouseEvent e)
+			{
+				// Made when the mouse rests on it: what we asked Quest Helper for last, and what came back.
+				return actions.lastAsk();
+			}
+		};
+		toQuest.setFocusable(false);
+		toQuest.setToolTipText("Quest Helper goes to the quest of the route");
+		toQuest.addActionListener(e -> actions.switchQuest());
+		toQuest.addMouseListener(new MouseAdapter()
+		{
+			@Override
+			public void mousePressed(MouseEvent e)
+			{
+				if (e.getButton() == MouseEvent.BUTTON3)
+				{
+					actions.copyAsks();
+				}
+			}
+		});
+		toQuest.setPreferredSize(new Dimension(70, 30));
+		toQuestFace = toQuest.getBackground();
+		// The buttons before the words, so that they stay in place whatever the words are. Switch is left of Done, as it is left of the arrows in the box.
+		JPanel main = new JPanel(new BorderLayout(4, 0));
+		main.setOpaque(false);
+		main.setAlignmentX(LEFT_ALIGNMENT);
+		main.add(toQuest, BorderLayout.WEST);
+		main.add(next, BorderLayout.CENTER);
+		main.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+		top.add(main);
 		top.add(gap(3));
 		top.add(controls);
 		top.add(gap(3));
@@ -180,13 +220,14 @@ class PlannerRoutePanel extends PluginPanel
 		items.setBackground(ColorScheme.DARK_GRAY_COLOR);
 		items.setBorder(BorderFactory.createEmptyBorder(5, 6, 5, 6));
 
-		JPanel tabs = new JPanel(new GridLayout(1, 3, 4, 0));
+		JPanel tabs = new JPanel(new GridLayout(1, 4, 2, 0));
 		tabs.setOpaque(false);
 		tabs.setAlignmentX(LEFT_ALIGNMENT);
 		ButtonGroup group = new ButtonGroup();
 		stopsTab = tab("Stops", Tab.STOPS, group);
 		tabs.add(stopsTab);
 		tabs.add(tab("Quests", Tab.QUESTS, group));
+		tabs.add(tab("Items", Tab.ITEMS, group));
 		tabs.add(tab("About", Tab.ABOUT, group));
 		tabs.setMaximumSize(new Dimension(Integer.MAX_VALUE, tabs.getPreferredSize().height));
 		top.add(tabs);
@@ -316,6 +357,11 @@ class PlannerRoutePanel extends PluginPanel
 		Shown s = v == null ? null : v.shown;
 		controls.setVisible(v != null);
 		next.setVisible(v != null);
+		Shown.Switch to = s == null ? Shown.Switch.NONE : s.toSwitch;
+		toQuest.setVisible(v != null);
+		toQuest.setEnabled(to.quest != null);
+		flash = to.flash;
+		pulse();
 		progress.setVisible(v != null);
 		title.setVisible(s != null);
 		brief.setVisible(v != null);
@@ -347,12 +393,18 @@ class PlannerRoutePanel extends PluginPanel
 		{
 			update();
 		}
-		else if (tab == Tab.QUESTS)
+		else if (tab == Tab.QUESTS || (tab == Tab.ITEMS && itemsTab.changed(s == null ? null : s.stock)))
 		{
 			build();
 		}
 		revalidate();
 		repaint();
+	}
+
+	/** How the Items part gets the pictures of the items: RuneLite's own. */
+	void icons(ItemsTab.Icons icons)
+	{
+		itemsTab.icons = icons;
 	}
 
 	/** The items of the current step on a ground of their own: what on the left, whether you have it on the right. */
@@ -381,6 +433,11 @@ class PlannerRoutePanel extends PluginPanel
 			row.add(state, BorderLayout.EAST);
 			row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
 			items.add(row);
+			if (n.note != null)
+			{
+				// For the list of a bank visit: what each thing is for.
+				items.add(text(n.note, QUIET, INNER - 30));
+			}
 		}
 		items.setMaximumSize(new Dimension(Integer.MAX_VALUE, items.getPreferredSize().height));
 	}
@@ -398,13 +455,18 @@ class PlannerRoutePanel extends PluginPanel
 		if (s.until != null)
 		{
 			b.append(s.lead.paused ? "This part of the route goes on until you have done this:\n"
-				: s.lead.open != null ? "Open " + s.lead.open + " in Quest Helper and follow it until you have done this:\n"
-				: "Quest Helper: " + (s.lead.quest != null ? s.lead.quest : s.title) + ". Follow it until you have done this:\n")
+				: s.lead.open != null ? Shown.OPEN + s.lead.open + ". Follow it until you have done this:\n"
+				: Shown.HELPER + (s.lead.quest != null ? s.lead.quest : s.title) + ". Follow it until you have done this:\n")
 				.append(s.until).append("\n").append(s.lead.probablyOver ? "You are probably done here. Press Next." : "Then press Next, unless the route moves on by itself.");
 		}
 		else
 		{
-			b.append(s.words()).append(s.goal.note == null ? "" : "\n\n" + s.goal.note);
+			b.append(s.words()).append(s.helperLine() == null ? "" : "\n" + s.helperLine() + ".").append(s.goal.note == null ? "" : "\n\n" + s.goal.note)
+				.append(s.hunt == null || s.hunt.warn == null ? "" : "\n\n" + s.hunt.warn).append(s.hunt == null || s.hunt.note == null ? "" : "\n\n" + s.hunt.note);
+		}
+		for (Needs.Say say : s.ahead.says(s.atBank, true))
+		{
+			b.append("\n\n").append(say.text);
 		}
 		if (s.lead.fallback != null)
 		{
@@ -446,6 +508,10 @@ class PlannerRoutePanel extends PluginPanel
 		if (s.check != null)
 		{
 			b.append("\nCheck first: ").append(s.check);
+		}
+		if (s.staff != null)
+		{
+			b.append("\n\n").append(s.staff.text);
 		}
 		if (s.about != null && s.until == null)
 		{
@@ -508,6 +574,16 @@ class PlannerRoutePanel extends PluginPanel
 		if (tab == Tab.QUESTS)
 		{
 			quests();
+			return;
+		}
+		if (tab == Tab.ITEMS)
+		{
+			itemsTab.fill(content, view.shown == null ? null : view.shown.stock, words(), () ->
+			{
+				build();
+				revalidate();
+				repaint();
+			});
 			return;
 		}
 		String words = words();
@@ -689,7 +765,7 @@ class PlannerRoutePanel extends PluginPanel
 	private void filter()
 	{
 		String words = words();
-		if (tab == Tab.QUESTS && view != null)
+		if ((tab == Tab.QUESTS || tab == Tab.ITEMS) && view != null)
 		{
 			build();
 			toTop();
@@ -743,7 +819,7 @@ class PlannerRoutePanel extends PluginPanel
 	private void about()
 	{
 		content.add(gap(4));
-		content.add(text(WITH_HELPER + " Without Quest Helper it shows its own steps.\n\nThis plugin only shows information. It never clicks, types or changes a menu, and it marks nothing during a fight.\n\nChoose what it shows in RuneLite's settings, under Multi questing.", Color.WHITE, INNER));
+		content.add(text(WITH_HELPER + " Without Quest Helper it shows its own steps.\n\nThis plugin only shows information. It never clicks, types or changes a menu, and it marks nothing during a fight.\n\nSwitch takes Quest Helper to the quest of the route. A right click on Switch copies the last requests to Quest Helper and its answers, for finding a fault. No name and nothing of your account is in them.\n\nChoose what it shows in RuneLite's settings, under Multi questing.", Color.WHITE, INNER));
 		content.add(gap(8));
 		content.add(text("Quest steps: Old School RuneScape Wiki, CC BY-NC-SA 3.0, shortened and adapted.\nExact places, ids and progress numbers: partly from Quest Helper, (c) 2020 Zoinkwiz, BSD 2-Clause.", QUIET, INNER));
 		content.add(gap(8));
@@ -846,7 +922,9 @@ class PlannerRoutePanel extends PluginPanel
 			StringBuilder b = new StringBuilder("open");
 			for (int i = view.route.firstLine(index); i < view.route.endLine(index); i++)
 			{
-				b.append(i == view.at ? '>' : ' ').append(view.tick(i).ordinal());
+				b.append(i == view.at ? '>' : ' ').append(view.tick(i).ordinal()).append(view.diary(i));
+				// The line about being in step with the game stands under the current step.
+				b.append(i == view.at && view.sync != null ? view.sync : "");
 			}
 			return b.toString();
 		}
@@ -875,6 +953,11 @@ class PlannerRoutePanel extends PluginPanel
 				{
 					body.add(now);
 					body.add(items);
+					if (view.sync != null)
+					{
+						// Whether the plan is in step with the game, or what was corrected last. Undo takes a correction back.
+						body.add(text(view.sync, QUIET, INNER - 12));
+					}
 				}
 			}
 		}
@@ -884,7 +967,7 @@ class PlannerRoutePanel extends PluginPanel
 			Tracker.Tick tick = view.tick(i);
 			boolean here = i == view.at;
 			String sign = tick == Tracker.Tick.DONE ? "[x] " : tick == Tracker.Tick.SKIPPED ? "[-] " : here ? "[>] " : "[ ] ";
-			JTextArea t = text(sign + (l.step == null ? "" : l.step.n + ". ") + l.text, here ? GOOD : tick == Tracker.Tick.OPEN ? Color.WHITE : ColorScheme.MEDIUM_GRAY_COLOR, INNER - 12);
+			JTextArea t = text(sign + view.words(i) + view.diary(i), here ? GOOD : tick == Tracker.Tick.OPEN ? Color.WHITE : ColorScheme.MEDIUM_GRAY_COLOR, INNER - 12);
 			t.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
 			if (here)
 			{
@@ -895,6 +978,10 @@ class PlannerRoutePanel extends PluginPanel
 				JPopupMenu menu = new JPopupMenu();
 				menu.add(item("Go to this step", () -> actions.jump(i)));
 				menu.add(item(tick == Tracker.Tick.OPEN ? "Mark as done" : "Mark as not done", () -> actions.toggle(i)));
+				if (l.kind == Line.Kind.STEP && l.step != null)
+				{
+					menu.add(item("I am here: the earlier steps of this quest are done", () -> actions.here(i)));
+				}
 				menu.show(t, e.getX(), e.getY());
 			});
 			return t;
@@ -941,6 +1028,47 @@ class PlannerRoutePanel extends PluginPanel
 		b.addActionListener(e -> choose(t));
 		group.add(b);
 		return b;
+	}
+
+	/**
+	 * While it is time to press Switch, the button goes slowly from its own colour to a bright one and back. Only while it is in sight:
+	 * a panel that is put away has nothing to draw.
+	 */
+	private void pulse()
+	{
+		if (!flash)
+		{
+			pulse.stop();
+			toQuest.setBackground(toQuestFace);
+			return;
+		}
+		toQuest.setBackground(ButtonRow.pulse(toQuestFace, actions.now()));
+		if (!toQuest.isShowing())
+		{
+			pulse.stop();
+		}
+		else if (!pulse.isRunning())
+		{
+			pulse.start();
+		}
+	}
+
+	/** Whether the Switch button draws the eye now. */
+	boolean flashes()
+	{
+		return flash;
+	}
+
+	@Override
+	public void onActivate()
+	{
+		pulse();
+	}
+
+	@Override
+	public void onDeactivate()
+	{
+		pulse.stop();
 	}
 
 	private static JButton button(String name, String tip, Runnable action)

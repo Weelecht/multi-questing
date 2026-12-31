@@ -14,6 +14,13 @@ class View
 	final boolean canUndo;
 	final boolean bankSeen;
 	private final Map<String, String> questStates;
+	/** Whether the plan is in step with the game, or what was corrected last; or a word about a quest in which the game does not tell. */
+	String sync;
+	/** For the lines of achievement diaries: what the game says, done or open; null for other lines and before the game was looked at. */
+	private final Boolean[] diary;
+	/** Things to get that lie in the bank, and trips and journeys that are passed over because the player has what they are for. */
+	private final java.util.BitSet inBank = new java.util.BitSet();
+	private final java.util.BitSet idle = new java.util.BitSet();
 
 	View(Tracker t, Shown shown, Map<String, String> questStates, boolean bankSeen)
 	{
@@ -24,6 +31,13 @@ class View
 		{
 			ticks[i] = t.tick(i);
 		}
+		diary = new Boolean[ticks.length];
+		for (int i = 0; i < ticks.length; i++)
+		{
+			diary[i] = t.diary(i);
+			inBank.set(i, t.inBank(i));
+			idle.set(i, t.idle(i));
+		}
 		this.shown = shown;
 		this.questStates = new HashMap<>(questStates);
 		this.canUndo = t.canUndo();
@@ -33,6 +47,29 @@ class View
 	Tracker.Tick tick(int line)
 	{
 		return ticks[line];
+	}
+
+	/** A few words for a line of an achievement diary about what the game says, or nothing. */
+	String diary(int line)
+	{
+		return diary[line] == null ? "" : diary[line] ? " (done in the game)" : " (open in the game)";
+	}
+
+	static final String IN_BANK = ": in your bank. Take it out, no need to get it.";
+	static final String IDLE = " (you have what this is for)";
+
+	/**
+	 * A line as the list in the side panel has it. Something to get that lies in the bank is not named in the route's words, which say
+	 * to buy, make or pick it up; and a trip for things that the player has says so.
+	 */
+	String words(int line)
+	{
+		Line l = route.lines.get(line);
+		if (ticks[line] == Tracker.Tick.OPEN && inBank.get(line))
+		{
+			return (l.toCarry() > 1 ? l.toCarry() + " " : "") + l.item + IN_BANK;
+		}
+		return (l.step == null ? "" : l.step.n + ". ") + l.text + (ticks[line] == Tracker.Tick.OPEN && idle.get(line) ? IDLE : "");
 	}
 
 	/** The stop you are at, or one past the last. */

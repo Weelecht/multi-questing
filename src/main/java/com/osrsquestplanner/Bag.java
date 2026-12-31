@@ -53,6 +53,12 @@ class Bag
 		return count(carried, ids) + count(worn, ids);
 	}
 
+	/** Only what is worn or held in the hand. */
+	int worn(int[] ids)
+	{
+		return count(worn, ids);
+	}
+
 	/** Everything together: with you, as notes, and in the bank if we know it. */
 	int owned(int[] ids)
 	{

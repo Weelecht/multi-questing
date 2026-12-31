@@ -154,6 +154,7 @@ class AccountExport
 		JsonObject quests = quests();
 		out.add("quests", quests);
 		out.add("questProgress", progress(guide, quests));
+		out.add("questSigns", signs(guide, quests));
 		JsonObject tasks = new JsonObject();
 		JsonObject claimed = new JsonObject();
 		diaries(tasks, claimed);
@@ -257,21 +258,95 @@ class AccountExport
 		return out;
 	}
 
+	/**
+	 * For quests in progress: the further numbers that tell where the player is inside a stage of the quest's own number (the tests in
+	 * guide.json, see QuestProgress). As "varbit" and "varp", each a list of id and value.
+	 */
+	private JsonObject signs(Guide guide, JsonObject quests)
+	{
+		Map<Integer, Integer> varbits = new TreeMap<>();
+		Map<Integer, Integer> varps = new TreeMap<>();
+		for (Guide.Quest q : guide.quests())
+		{
+			if (q.id == null || !quests.has(q.id) || !QuestState.IN_PROGRESS.name().equals(quests.get(q.id).getAsString()))
+			{
+				continue;
+			}
+			for (Guide.Step s : q.all())
+			{
+				for (java.util.List<Guide.Test> all : QuestProgress.proofs(s))
+				{
+					for (Guide.Test t : all == null ? java.util.Collections.<Guide.Test>emptyList() : all)
+					{
+						if (t != null && t.b != null)
+						{
+							varbits.put(t.b, varbit(t.b));
+						}
+						else if (t != null && t.p != null)
+						{
+							varps.put(t.p, varp(t.p));
+						}
+					}
+				}
+			}
+		}
+		JsonObject out = new JsonObject();
+		JsonObject b = new JsonObject();
+		JsonObject p = new JsonObject();
+		varbits.forEach((id, value) -> b.addProperty(String.valueOf(id), value));
+		varps.forEach((id, value) -> p.addProperty(String.valueOf(id), value));
+		out.add("varbit", b);
+		out.add("varp", p);
+		return out;
+	}
+
 	private void diaries(JsonObject tasks, JsonObject claimed)
 	{
 		Diaries d = read();
 		d.tasks.forEach((id, where) ->
 		{
-			if (where.isJsonArray())
-			{
-				tasks.addProperty(id, (varp(where.getAsJsonArray().get(0).getAsInt()) >>> where.getAsJsonArray().get(1).getAsInt() & 1) == 1);
-			}
-			else
-			{
-				tasks.addProperty(id, varbit(where.getAsJsonObject().get("varbit").getAsInt()) > where.getAsJsonObject().get("over").getAsInt());
-			}
+			tasks.addProperty(id, marked(where));
 		});
 		d.claimed.forEach((tier, id) -> claimed.addProperty(tier, varbit(id) == 1));
+	}
+
+	/** One task: a bit of a varp, or a varbit that counts. A task that counts is done only when the game's number is past the count. */
+	private boolean marked(JsonElement where)
+	{
+		if (where.isJsonArray())
+		{
+			return (varp(where.getAsJsonArray().get(0).getAsInt()) >>> where.getAsJsonArray().get(1).getAsInt() & 1) == 1;
+		}
+		return varbit(where.getAsJsonObject().get("varbit").getAsInt()) > where.getAsJsonObject().get("over").getAsInt();
+	}
+
+	/** Where the game keeps the mark of this diary task, or of the reward of this tier: a varbit as minus its id, a varp as its id, 0 for a name that is not in the list. */
+	int diaryNumber(String id)
+	{
+		Diaries d = read();
+		JsonElement where = d.tasks == null ? null : d.tasks.get(id);
+		if (where != null)
+		{
+			return where.isJsonArray() ? where.getAsJsonArray().get(0).getAsInt() : -where.getAsJsonObject().get("varbit").getAsInt();
+		}
+		Integer reward = d.claimed == null ? null : d.claimed.get(id);
+		return reward == null ? 0 : -reward;
+	}
+
+	/**
+	 * While a route is followed: whether the game marks this diary task as done, or, for the name of a tier, its reward as collected.
+	 * False for a name that is not in the plugin's list. Client thread.
+	 */
+	boolean diary(String id)
+	{
+		Diaries d = read();
+		JsonElement where = d.tasks == null ? null : d.tasks.get(id);
+		if (where != null)
+		{
+			return marked(where);
+		}
+		Integer reward = d.claimed == null ? null : d.claimed.get(id);
+		return reward != null && varbit(reward) == 1;
 	}
 
 	private Diaries read()

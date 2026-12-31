@@ -49,6 +49,12 @@ class Next
 		this.stop = stop;
 	}
 
+	/** After a task of a diary that Quest Helper shows before the one the plan stands at: that one comes next. */
+	static Next then(Line l)
+	{
+		return new Next(null, action(l), false, false, null, new ArrayList<>(), false);
+	}
+
 	/**
 	 * While Quest Helper guides this is what comes after the whole part of the quest, the same from its first step to its last. The monsters
 	 * inside the part are in the box for all of it. asked: what the box asks for already.
@@ -89,8 +95,13 @@ class Next
 		items.values().stream().filter(i -> asked.stream().noneMatch(a -> a.name.equals(i.name))).forEach(i -> needs.add(new Shown.Need(i.name, i.quantity, false, i.ids, bag)));
 		String title = l.kind != Line.Kind.STEP || l.title.equals(t.goal().title) ? "" : l.title;
 		// What is in the bank already is taken out, not bought.
-		boolean banked = l.kind == Line.Kind.PICKUP && l.stock > 0 && l.ids.length > 0 && bag.owned(l.ids) >= l.stock && bag.carried(l.ids) < l.toCarry();
-		String action = danger && l.text.startsWith(ONLY_A_FIGHT) ? "" : banked ? "Take " + (l.toCarry() > 1 ? l.toCarry() + " " : "") + l.item + " out of the bank" : action(l);
+		boolean seen = l.kind == Line.Kind.PICKUP && l.has().length > 0;
+		int owned = seen ? bag.owned(l.has()) : 0;
+		int carried = seen ? bag.carried(l.has()) : 0;
+		boolean banked = seen && l.stock > 0 && owned >= l.stock && carried < l.toCarry();
+		// With a part of them owned already, only the rest is to get: "Buy 2 Rope" when 3 of 5 are in the bank.
+		String action = danger && l.text.startsWith(ONLY_A_FIGHT) ? "" : banked ? "Take " + (l.toCarry() - carried > 1 ? l.toCarry() - carried + " " : "") + l.item + " out of the bank"
+			: seen && l.toGet(owned, carried) > 0 && l.toGet(owned, carried) < l.quantity ? action(l, l.toGet(owned, carried)) : action(l);
 		return new Next(way, title + (title.isEmpty() || action.isEmpty() ? "" : ": ") + action, danger,
 			danger && (l.fight() || l.step.foes.stream().anyMatch(f -> f.must)), danger ? foes(l.step.foes) : null, needs, stop);
 	}
@@ -144,8 +155,14 @@ class Next
 
 	static String action(Line l)
 	{
+		return action(l, l.quantity);
+	}
+
+	/** n: for something to get, how many. */
+	static String action(Line l, int n)
+	{
 		// "Buy 2 Rope": where comes later, and the map shows it.
-		return l.kind == Line.Kind.PICKUP ? l.text.substring(0, l.text.indexOf(' ') + 1) + (l.quantity > 1 ? l.quantity + " " : "") + l.item : brief(l.text);
+		return l.kind == Line.Kind.PICKUP ? l.text.substring(0, l.text.indexOf(' ') + 1) + (n > 1 ? n + " " : "") + l.item : brief(l.text);
 	}
 
 	/** The first thing that a text says to do. Dots show where a sentence was cut in the middle. */

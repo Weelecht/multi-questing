@@ -38,6 +38,20 @@ final class BankStretch
 		int here = route.lines.get(position).stop;
 		boolean marked = route.file.stops.stream().anyMatch(s -> s.bank);
 		int last = Math.min(route.stops() - 1, here + MOST_STOPS);
+		if (route.bankSteps())
+		{
+			// The planner's bank visits are lines of their own (BankStep): the stretch ends right before the next one, wherever in a stop it is.
+			// Not before a deposit box, which gives nothing out.
+			int end = route.endLine(last) - 1;
+			for (int i = position + 1; i <= end; i++)
+			{
+				if (route.lines.get(i).kind == Line.Kind.BANK && !route.lines.get(i).bank.box)
+				{
+					return new BankStretch(position, i - 1, route.lines.get(i).stop);
+				}
+			}
+			return new BankStretch(position, Math.max(position, end), -1);
+		}
 		for (int s = here + 1; s <= last; s++)
 		{
 			if (marked ? route.file.stops.get(s).bank : banks != null && banks.near(route.file.stops.get(s).spot(), NEAR))

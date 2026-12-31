@@ -45,6 +45,10 @@ class Walks
 		private Spot start;
 		/** Where it ends, or null. */
 		private Spot end;
+		/** What there is to click on it, in order: doors, ladders, boats. */
+		private List<Passage> passages = Collections.emptyList();
+		/** Shortest Path has told this walk. */
+		private boolean told;
 	}
 
 	private final ShortestPathConnection shortestPath;
@@ -85,6 +89,34 @@ class Walks
 	{
 		Known k = known.get(l.key());
 		return k == null ? Collections.emptyList() : k.squares;
+	}
+
+	/** What there is to click on a walk, in order, or null while it is not known. For the marks in the world (Coming). */
+	List<Passage> passages(Ahead.Leg l)
+	{
+		Known k = known.get(l.key());
+		return k == null || !k.told ? null : k.passages;
+	}
+
+	/**
+	 * After want: more walks to work out, for the marks in the world alone. Only those that begin or end near the player, and nothing of
+	 * them is drawn as a way.
+	 */
+	void also(Collection<Ahead.Leg> legs, Spot here)
+	{
+		Map<String, Ahead.Leg> out = new LinkedHashMap<>(wanted);
+		for (Ahead.Leg l : legs)
+		{
+			if (here != null && (l.from.distance(here) <= NEAR || l.to.distance(here) <= NEAR))
+			{
+				out.putIfAbsent(l.key(), l);
+			}
+		}
+		if (out.size() != wanted.size())
+		{
+			wanted = out;
+			ask();
+		}
 	}
 
 	/** Once a tick. */
@@ -162,6 +194,8 @@ class Walks
 				continue;
 			}
 			k.end = Costs.last(w.path);
+			k.passages = Passage.of(w.transports, w.path);
+			k.told = true;
 			k.due = now + (w.squares.isEmpty() ? AGAIN : FRESH);
 			if (k.squares.isEmpty() || !w.squares.isEmpty())
 			{

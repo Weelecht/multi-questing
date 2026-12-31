@@ -10,25 +10,33 @@ import java.util.Set;
 import java.util.stream.IntStream;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.GameObject;
+import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.ItemLayer;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.ObjectComposition;
+import net.runelite.api.Perspective;
+import net.runelite.api.Player;
 import net.runelite.api.Tile;
 import net.runelite.api.TileItem;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.InventoryID;
 
 /** The people, objects and items of the current step that are around the player now. Looked up again every game tick, on the client thread. */
 @Singleton // the plugin looks, and the overlays draw what it found
 class Scene
 {
 	private static final int AROUND_OBJECT = 12;
+	/** How far around the player a furnace, wheel or tree is looked for when the route gives no place for it. */
+	static final int IN_SIGHT = 30;
 	private static final int AROUND_PERSON = 40;
 
 	private final Client client;
@@ -38,6 +46,10 @@ class Scene
 	private List<LocalPoint> places = Collections.emptyList();
 	/** Everything that lies on the ground around the player, kept up to date by the game's own events. */
 	private final Map<Tile, List<TileItem>> lying = new HashMap<>();
+	/** The monsters to kill for the thing that is to get now, the nearest few. */
+	private List<NPC> prey = Collections.emptyList();
+	/** One of that thing lies on the floor: the monsters are drawn thin meanwhile. */
+	private boolean preyThin;
 
 	/** Something on the ground to pick up. */
 	static class Ground
@@ -86,8 +98,21 @@ class Scene
 		return places;
 	}
 
+	/** Who to kill for what a monster drops: see hunt. */
+	List<NPC> prey()
+	{
+		return prey;
+	}
+
+	boolean preyThin()
+	{
+		return preyThin;
+	}
+
 	void clear()
 	{
+		prey = Collections.emptyList();
+		preyThin = false;
 		people = Collections.emptyList();
 		objects = Collections.emptyList();
 		items = Collections.emptyList();
@@ -151,6 +176,10 @@ class Scene
 		if (!people.isEmpty())
 		{
 			found.add("people");
+		}
+		if (!prey.isEmpty())
+		{
+			found.add("monsters to kill");
 		}
 		if (!objects.isEmpty())
 		{
@@ -252,6 +281,58 @@ class Scene
 		}
 	}
 
+	/**
+	 * Where the nearest thing or person of this kind is, in what the game shows around the player on their floor, or null when none is in
+	 * sight. For something to make or gather that the route gives no place: a furnace is a furnace, so one in sight is the one to use.
+	 */
+	Spot nearest(Guide.Shop kind, Spot here)
+	{
+		WorldView view = client.getTopLevelWorldView();
+		if (kind == null || here == null || view == null)
+		{
+			return null;
+		}
+		Spot best = null;
+		if (kind.objects.length > 0 && view.getScene() != null)
+		{
+			List<TileObject> things = new ArrayList<>();
+			for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(here.x, here.y, here.plane)))
+			{
+				LocalPoint p = LocalPoint.fromWorld(view, w);
+				if (p != null && w.getPlane() == view.getPlane())
+				{
+					search(view.getScene().getTiles()[w.getPlane()], p, kind.objects, things, IN_SIGHT);
+				}
+			}
+			for (TileObject o : things)
+			{
+				best = nearer(best, o.getLocalLocation(), here);
+			}
+		}
+		if (kind.npcs.length > 0)
+		{
+			for (NPC n : view.npcs())
+			{
+				if (n != null && sells(n, kind, null))
+				{
+					best = nearer(best, n.getLocalLocation(), here);
+				}
+			}
+		}
+		return best;
+	}
+
+	private Spot nearer(Spot best, LocalPoint p, Spot here)
+	{
+		WorldPoint w = p == null ? null : WorldPoint.fromLocalInstance(client, p);
+		if (w == null || w.getPlane() != here.plane)
+		{
+			return best;
+		}
+		Spot s = new Spot(w.getX(), w.getY(), w.getPlane());
+		return s.distance(here) <= IN_SIGHT && (best == null || s.distance(here) < best.distance(here)) ? s : best;
+	}
+
 	private boolean sells(NPC n, Guide.Shop shop, Spot at)
 	{
 		NPCComposition c = n.getTransformedComposition();
@@ -311,9 +392,14 @@ class Scene
 
 	private void search(Tile[][] tiles, LocalPoint p, int[] objectIds, List<TileObject> things)
 	{
-		for (int x = Math.max(0, p.getSceneX() - AROUND_OBJECT); x <= p.getSceneX() + AROUND_OBJECT && x < tiles.length; x++)
+		search(tiles, p, objectIds, things, AROUND_OBJECT);
+	}
+
+	private void search(Tile[][] tiles, LocalPoint p, int[] objectIds, List<TileObject> things, int around)
+	{
+		for (int x = Math.max(0, p.getSceneX() - around); x <= p.getSceneX() + around && x < tiles.length; x++)
 		{
-			for (int y = Math.max(0, p.getSceneY() - AROUND_OBJECT); y <= p.getSceneY() + AROUND_OBJECT && y < tiles[x].length; y++)
+			for (int y = Math.max(0, p.getSceneY() - around); y <= p.getSceneY() + around && y < tiles[x].length; y++)
 			{
 				Tile t = tiles[x][y];
 				if (t == null)
@@ -391,5 +477,106 @@ class Scene
 	private static boolean has(int[] ids, int id)
 	{
 		return IntStream.of(ids).anyMatch(i -> i == id);
+	}
+
+	/** The places in the inventory. */
+	private static final int INVENTORY = 28;
+
+	/**
+	 * For something a monster drops: the monsters of that kind around the player and what of the item lies on the player's floor, see Hunt.
+	 * One pass over the people in sight, once a game tick and only while such a thing is to get. Marks nothing by itself: see mark.
+	 * @return null when no monster drops it
+	 */
+	Hunt hunt(Line get, Facts facts, Hunt before)
+	{
+		WorldView view = client.getTopLevelWorldView();
+		if (get == null || get.prey.isEmpty() || view == null)
+		{
+			return null;
+		}
+		Player me = client.getLocalPlayer();
+		LocalPoint here = me == null ? null : me.getLocalLocation();
+		// Whom another player fights: an ironman gets nothing from that one.
+		Set<Actor> busy = new HashSet<>();
+		if (view.players() != null)
+		{
+			for (Player p : view.players())
+			{
+				if (p != null && p != me && p.getInteracting() instanceof NPC)
+				{
+					busy.add(p.getInteracting());
+				}
+			}
+		}
+		List<Hunt.Beast> around = new ArrayList<>();
+		if (view.npcs() != null)
+		{
+			for (NPC n : view.npcs())
+			{
+				if (n == null)
+				{
+					continue;
+				}
+				NPCComposition c = n.getTransformedComposition();
+				Hunt.Prey kind = Hunt.kind(get.prey, n.getId(), c == null ? -1 : c.getId(), n.getName(), attackable(c));
+				if (kind == null)
+				{
+					continue;
+				}
+				LocalPoint at = n.getLocalLocation();
+				int far = here == null || at == null ? 0 : Math.max(Math.abs(at.getX() - here.getX()), Math.abs(at.getY() - here.getY())) / Perspective.LOCAL_TILE_SIZE;
+				Actor fights = n.getInteracting();
+				around.add(new Hunt.Beast(n, kind, n.getCombatLevel(), far, n.isDead(), busy.contains(n) || (fights instanceof Player && fights != me)));
+			}
+		}
+		List<Hunt.Lying> floor = new ArrayList<>();
+		lying.forEach((t, on) ->
+		{
+			if (t.getWorldLocation().getPlane() == view.getPlane())
+			{
+				on.stream().filter(i -> i != null && has(get.ids, i.getId())).forEach(i -> floor.add(new Hunt.Lying(i.getQuantity(), i.getOwnership())));
+			}
+		});
+		ItemContainer bag = client.getItemContainer(InventoryID.INV);
+		int room = -1;
+		if (bag != null)
+		{
+			room = INVENTORY;
+			for (Item i : bag.getItems())
+			{
+				room -= i != null && i.getId() > 0 && i.getQuantity() > 0 ? 1 : 0;
+			}
+			room = Math.max(0, room);
+		}
+		ItemComposition item = floor.isEmpty() || get.ids.length == 0 ? null : client.getItemDefinition(get.ids[0]);
+		return Hunt.of(get, facts, around, floor, room, item != null && item.isStackable(), before);
+	}
+
+	/** After look: the monsters of this hunt get their mark, or none for null. */
+	void mark(Hunt hunt)
+	{
+		List<NPC> found = new ArrayList<>();
+		if (hunt != null)
+		{
+			hunt.marked.forEach(b -> found.add((NPC) b.npc));
+		}
+		prey = found;
+		preyThin = hunt != null && hunt.thin;
+	}
+
+	private static boolean attackable(NPCComposition c)
+	{
+		if (c == null || c.getActions() == null)
+		{
+			return false;
+		}
+		for (String a : c.getActions())
+		{
+			if ("Attack".equalsIgnoreCase(a))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 }

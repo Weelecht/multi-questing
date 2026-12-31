@@ -126,6 +126,24 @@ public interface PlannerRouteConfig extends Config
 		return true;
 	}
 
+	@ConfigItem(keyName = "helperPage", name = "Open Quest Helper's page", description = "When the route comes to a quest, show Quest Helper's own page of that quest in the side bar.<br>Once for each part of the route, and never during a fight.<br>This needs a Quest Helper that listens to this plugin. The one on the Plugin Hub does not yet: there the Switch button copies the quest's name for its search box", position = 3, section = others)
+	default boolean helperPage()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "flashSwitch", name = "Flash the Switch button", description = "Let the Switch button pulse slowly while Quest Helper is not on the quest of the route. Never during a fight", position = 4, section = others)
+	default boolean flashSwitch()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "pathLook", name = "Our path as a line", description = "Draw the path that this plugin asks for as a line in the colour 'Path' below, in the world, on the minimap and on the world map.<br>Also the path that Quest Helper asks for while the plan is on that quest. Nothing in Shortest Path's own settings is changed:<br>switched off, the path looks the way you chose there", position = 5, section = others)
+	default boolean pathLook()
+	{
+		return true;
+	}
+
 	@ConfigItem(keyName = "answers", name = "Answers", description = "Mark the answer to choose in a conversation", position = 10, section = show)
 	default boolean answers()
 	{
@@ -150,6 +168,50 @@ public interface PlannerRouteConfig extends Config
 		return true;
 	}
 
+	@ConfigItem(keyName = "bankItems", name = "Items to take", description = "Say in the box ahead of time which items of the coming steps are not with you, up to the next bank.<br>With the bank open they are marked there until you carry them.", position = 17, section = show)
+	default boolean bankItems()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "putAway", name = "Items to put away", description = "With the bank or a deposit box open, frame in orange what you carry that the route does not need before the next bank, with a short list beside it.<br>The Items part of the side panel says for each thing when it is next needed, and how many places to keep free", position = 18, section = show)
+	default boolean putAway()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "putAwayOwn", name = "Also items not in the route", description = "Frame in a paler colour what the route never names: your own things. Off: they are left alone", position = 19, section = show)
+	default boolean putAwayOwn()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "teleportItems", name = "Teleport items", description = "Say for each teleport whether its runes or item are with you, and mark in the bank what the next teleports still need", position = 13, section = show)
+	default boolean teleportItems()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "coming", name = "Coming targets", description = "A thin light grey outline around the people, objects, items, doors, stairs, ladders and boats of the steps after this one, when they are near you.<br>So you see where the route goes on. Nothing leads to them: no path and no arrow. Blue where a quest starts, red-orange where monsters are.<br>The door, ladder or the one to travel with that is next on your way has the colour of the present step, also with this switched off", position = 18, section = show)
+	default boolean coming()
+	{
+		return true;
+	}
+
+	@Range(min = 5, max = 60)
+	@ConfigItem(keyName = "comingReach", name = "How far", description = "A coming target is outlined when it is this many tiles from you, or closer. Also the one to travel with on the present journey", position = 19, section = show)
+	default int comingReach()
+	{
+		return 28;
+	}
+
+	@Range(max = Coming.MOST_STEPS)
+	@ConfigItem(keyName = "comingSteps", name = "Coming steps", description = "How many of the steps after this one to look at for coming targets. At most 8 outlines show at a time", position = 20, section = show)
+	default int comingSteps()
+	{
+		return 5;
+	}
+
 	@Alpha
 	@ConfigItem(keyName = "exactColour", name = "Exact", description = "Colour for people, objects and exact places", position = 12, section = colours)
 	default Color exactColour()
@@ -162,5 +224,25 @@ public interface PlannerRouteConfig extends Config
 	default Color aboutColour()
 	{
 		return new Color(255, 160, 40);
+	}
+
+	@ConfigItem(keyName = "pathColour", name = "Path", description = "Colour of the path, when 'Our path as a line' is on", position = 14, section = colours)
+	default Color pathColour()
+	{
+		return new Color(255, 140, 0);
+	}
+
+	@Alpha
+	@ConfigItem(keyName = "startColour", name = "Quest start", description = "Colour for the person, object or place where a quest of the plan starts, until the game lists the quest as started", position = 15, section = colours)
+	default Color startColour()
+	{
+		return new Color(64, 104, 255);
+	}
+
+	@Alpha
+	@ConfigItem(keyName = "comingColour", name = "Coming", description = "Colour for the coming targets: what the steps after this one are about", position = 16, section = colours)
+	default Color comingColour()
+	{
+		return new Color(205, 205, 205);
 	}
 }

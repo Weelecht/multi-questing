@@ -94,12 +94,6 @@ public class PartsTest
 		said.add(quest);
 	}
 
-	private Line part()
-	{
-		Line line = tracker.goal();
-		return line == null || line.kind != Line.Kind.STEP ? null : tracker.route.lines.get(tracker.route.startOfRun(tracker.position()));
-	}
-
 	private void show()
 	{
 		lead = PlannerRoutePlugin.lead(conductor, tracker.goal(), tracker.runProbablyOver(game));
@@ -110,7 +104,7 @@ public class PartsTest
 	private void look()
 	{
 		conductor.setup(Conductor.Guiding.HELPER, true);
-		conductor.look(tracker.helpers(), part());
+		conductor.look(tracker.helpers(), tracker.part());
 		show();
 	}
 
@@ -174,7 +168,7 @@ public class PartsTest
 			conductor.answered(quest, conductor.selected() != null && finished.contains(conductor.selected()));
 		}
 		said.clear();
-		String ask = conductor.tick(tracker.helpers(), part());
+		String ask = conductor.tick(tracker.helpers(), tracker.part());
 		if (ask != null)
 		{
 			asked.add(ask);
@@ -292,7 +286,7 @@ public class PartsTest
 					c.own += shown.until != null ? 0 : 1;
 					// Allowed where a part begins and ends: the line that says which quest to have open in Quest Helper, and that the part is probably over.
 					boolean over = box.contains(StepOverlay.PROBABLY);
-					String rest = box.replace("\n" + StepOverlay.PROBABLY, "").replace("\nOpen " + name + " in Quest Helper.", "").replace("\nQuest Helper: " + name, "");
+					String rest = box.replace("\n" + StepOverlay.PROBABLY, "").replace("\n" + Shown.OPEN + name + "\n" + Shown.openHow(name), "").replace("\n" + Shown.OPEN + name, "").replace("\n" + Shown.HELPER + name, "");
 					if (core != null && !rest.equals(core))
 					{
 						c.inside++;

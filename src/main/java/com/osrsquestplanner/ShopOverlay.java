@@ -49,8 +49,12 @@ class ShopOverlay extends WidgetItemOverlay
 	/** The list beside the shop window. An overlay of its own, so that the chat box cannot cover it. */
 	final Note note;
 	private ShopList.Plan plan = ShopList.Plan.NOTHING;
-	/** The moment of the game that the plan is from, so that it is worked out once for both overlays. */
+	/** The game tick that the plan is from: it is worked out once a tick for both overlays, not for every picture. */
 	private int planAt = -1;
+	/** Whether a shop was open when the plan was made: a window that opens does not wait for the next tick. */
+	private boolean planOpen;
+	/** How often the plan was worked out. */
+	int reads;
 
 	@Inject
 	ShopOverlay(Client client, PlannerRoutePlugin plugin, PlannerRouteConfig config, ItemManager itemManager)
@@ -66,10 +70,16 @@ class ShopOverlay extends WidgetItemOverlay
 	/** What to mark in the shop that is open now. Nothing when no shop is open. On the client thread. */
 	ShopList.Plan plan()
 	{
-		if (planAt != client.getGameCycle())
+		Widget stock = client.getWidget(InterfaceID.Shopmain.ITEMS);
+		boolean open = stock != null && !stock.isHidden();
+		int tick = client.getTickCount();
+		// What the player has and what the shop has change with the game tick, not between two pictures.
+		if (planAt != tick || planOpen != open)
 		{
-			planAt = client.getGameCycle();
+			planAt = tick;
+			planOpen = open;
 			plan = read();
+			reads++;
 		}
 		return plan;
 	}

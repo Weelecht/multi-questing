@@ -23,20 +23,30 @@ import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.OverlayUtil;
 import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 
-/** Marks in the world: an outline around the person or object, the tile of an exact place, a dashed area for an approximate one. */
+/**
+ * Marks in the world: an outline around the person or object, the tile of an exact place, a dashed area for an approximate one.
+ * And what Marks found: the door, ladder or the one to travel with that is next on the way, and thin and light grey what the steps after this one are about.
+ */
 class SceneOverlay extends Overlay
 {
 	private static final int AREA = 9;
 	private static final Stroke DASHED = new BasicStroke(2, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float[]{8, 8}, 0);
+	/** For what comes later: thin, and nothing filled in. */
+	private static final Stroke THIN = new BasicStroke(1);
+	private static final Color NO_FILL = new Color(0, 0, 0, 0);
+	/** A word about a person stands this far above their head. */
+	private static final int ABOVE = 40;
 
 	private final Client client;
 	private final PlannerRoutePlugin plugin;
 	private final PlannerRouteConfig config;
 	private final ModelOutlineRenderer outlines;
 	private final Scene scene;
+	private final Starts starts;
+	private final Marks marks;
 
 	@Inject
-	SceneOverlay(Client client, PlannerRoutePlugin plugin, PlannerRouteConfig config, ModelOutlineRenderer outlines, Scene scene)
+	SceneOverlay(Client client, PlannerRoutePlugin plugin, PlannerRouteConfig config, ModelOutlineRenderer outlines, Scene scene, Starts starts, Marks marks)
 	{
 		super(plugin);
 		this.client = client;
@@ -44,6 +54,8 @@ class SceneOverlay extends Overlay
 		this.config = config;
 		this.outlines = outlines;
 		this.scene = scene;
+		this.starts = starts;
+		this.marks = marks;
 		setPosition(OverlayPosition.DYNAMIC);
 		setLayer(OverlayLayer.ABOVE_SCENE);
 	}
@@ -62,33 +74,62 @@ class SceneOverlay extends Overlay
 		{
 			for (NPC n : scene.people())
 			{
-				outlines.drawOutline(n, 2, exact, 2);
+				// Who starts a quest is blue: StartOverlay draws that one.
+				if (!starts.marks(n))
+				{
+					outlines.drawOutline(n, 2, exact, 2);
+				}
 				marked = true;
+			}
+		}
+		if (config.people())
+		{
+			// Who drops the thing to get. Thin while one of it lies on the floor: that comes first.
+			boolean thin = scene.preyThin();
+			Color colour = thin ? new Color(exact.getRed(), exact.getGreen(), exact.getBlue(), exact.getAlpha() * 2 / 5) : exact;
+			for (NPC n : scene.prey())
+			{
+				outlines.drawOutline(n, thin ? 1 : 2, colour, 2);
+				marked |= !thin;
 			}
 		}
 		if (config.objects())
 		{
 			for (TileObject o : scene.objects())
 			{
-				outlines.drawOutline(o, 2, exact, 2);
+				if (!starts.marks(o))
+				{
+					outlines.drawOutline(o, 2, exact, 2);
+				}
 				marked = true;
 			}
 		}
 		if (config.groundItems())
 		{
-			Map<LocalPoint, List<String>> names = new LinkedHashMap<>();
+			Map<LocalPoint, Map<String, Integer>> names = new LinkedHashMap<>();
 			for (Scene.Ground i : scene.items())
 			{
 				outlines.drawOutline(i.layer, i.item, 2, exact, 2);
-				List<String> here = names.computeIfAbsent(i.layer.getLocalLocation(), k -> new ArrayList<>());
-				String name = i.name == null ? "this" : i.name;
-				if (!here.contains(name))
-				{
-					here.add(name);
-				}
+				// With how many lie there: several heaps of one thing on a tile are counted together.
+				names.computeIfAbsent(i.layer.getLocalLocation(), k -> new LinkedHashMap<>()).merge(i.name == null ? "this" : i.name, Math.max(1, i.item.getQuantity()), Bag::plus);
 				marked |= i.now;
 			}
-			names.forEach((p, all) -> tile(g, p, exact, "Take " + String.join(", ", all)));
+			names.forEach((p, all) -> tile(g, p, exact, take(all)));
+		}
+		// The door, ladder or boat that is next on the way is to use now, so it has the same colour.
+		for (Marks.Seen m : marks.now())
+		{
+			// With what to click and what to choose where it is a ride: "Captain Tobias: Musa Point".
+			outline(g, m, exact, 2, 2, m.mark.ride != null ? m.mark.ride : m.mark.label);
+		}
+		// What the steps after this one are about: thin and light grey. Nothing leads to it.
+		if (config.coming())
+		{
+			for (Marks.Seen m : marks.coming())
+			{
+				// Where a quest starts that is not begun: blue. Where monsters are: red-orange.
+				outline(g, m, m.mark.start != null ? config.startColour() : m.mark.warn ? Mark.WARNING : config.comingColour(), 1, 1, m.mark.label);
+			}
 		}
 		Spot spot = plugin.marked();
 		if (config.tile() && !marked && spot != null)
@@ -97,7 +138,9 @@ class SceneOverlay extends Overlay
 			{
 				if (spot.exact)
 				{
-					tile(g, p, exact, "Here");
+					// Where a quest starts: the same tile, in blue and with the quest's name.
+					String start = starts.present() ? starts.word() : null;
+					tile(g, p, start == null ? exact : config.startColour(), start == null ? "Here" : start);
 				}
 				else
 				{
@@ -111,6 +154,48 @@ class SceneOverlay extends Overlay
 			}
 		}
 		return null;
+	}
+
+	/** "Take 3 Bones, Feather": the amount where more than one lies there. */
+	static String take(Map<String, Integer> all)
+	{
+		List<String> said = new ArrayList<>();
+		all.forEach((name, n) -> said.add((n > 1 ? n + " " : "") + name));
+		return "Take " + String.join(", ", said);
+	}
+
+	/** One thing that Marks found. Each kind has its switch, as for the present step. Stairs and ladders say which way: up or down. */
+	private void outline(Graphics2D g, Marks.Seen m, Color colour, int width, int feather, String text)
+	{
+		if (m.person != null && config.people())
+		{
+			outlines.drawOutline(m.person, width, colour, feather);
+			Point at = text == null ? null : m.person.getCanvasTextLocation(g, text, m.person.getLogicalHeight() + ABOVE);
+			if (at != null)
+			{
+				OverlayUtil.renderTextLocation(g, at, text, colour);
+			}
+		}
+		else if (m.object != null && config.objects())
+		{
+			outlines.drawOutline(m.object, width, colour, feather);
+			if (text != null && m.object.getLocalLocation() != null)
+			{
+				label(g, m.object.getLocalLocation(), colour, text);
+			}
+		}
+		else if (m.item != null && config.groundItems())
+		{
+			outlines.drawOutline(m.layer, m.item, width, colour, feather);
+		}
+		else if (m.place != null && config.tile())
+		{
+			Polygon poly = Perspective.getCanvasTilePoly(client, m.place);
+			if (poly != null)
+			{
+				OverlayUtil.renderPolygon(g, poly, colour, NO_FILL, THIN);
+			}
+		}
 	}
 
 	private void tile(Graphics2D g, LocalPoint p, Color colour, String text)

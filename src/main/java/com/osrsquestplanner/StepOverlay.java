@@ -19,8 +19,10 @@ import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.components.LineComponent;
 import net.runelite.client.ui.overlay.components.PanelComponent;
+import net.runelite.client.ui.overlay.tooltip.Tooltip;
+import net.runelite.client.ui.overlay.tooltip.TooltipManager;
 
-/** The small box with the current step, with arrows to look at the steps around it. */
+/** The small box with the current step, with a button that takes Quest Helper to the quest of the route and arrows to look at the steps around it. */
 class StepOverlay extends OverlayPanel
 {
 	private static final int WIDTH = 240;
@@ -38,12 +40,20 @@ class StepOverlay extends OverlayPanel
 	private static final Color WARNING = new Color(255, 150, 40);
 	private static final Color HEADING = new Color(230, 200, 120);
 	static final String PROBABLY = "Probably done here. Press Next in the side panel.";
+	/** Quest Helper goes to the quest of the route. Left of the arrows. */
+	static final String SWITCH = "Switch";
 	static final String BACK = "<";
 	static final String FORWARD = ">";
 
 	private final PlannerRoutePlugin plugin;
 	private final PlannerRouteConfig config;
 	private final Client client;
+	/** Whether the teleports on the way have their runes and items. */
+	@Inject
+	private TeleportItems teleports;
+	/** For a few words about the Switch button while the mouse is on it. */
+	@Inject
+	private TooltipManager tooltips;
 	/** As drawn last; null when the box is not there. */
 	private volatile ButtonRow buttons;
 	/** The button that the mouse is on, when nothing of the game lies over it. */
@@ -81,7 +91,10 @@ class StepOverlay extends OverlayPanel
 		}
 	}
 
-	/** Only a plain left click on a button is ours, everything else goes on to the game. */
+	/**
+	 * Only a plain left click on a button is ours, and a right click on Switch, which copies the last requests to Quest Helper for
+	 * finding faults. Everything else goes on to the game.
+	 */
 	final MouseListener mouse = new MouseAdapter()
 	{
 		@Override
@@ -89,10 +102,26 @@ class StepOverlay extends OverlayPanel
 		{
 			// With Alt held the player is moving the box.
 			String b = lit;
-			if (b != null && e.getButton() == MouseEvent.BUTTON1 && !e.isAltDown() && client.getGameState() == GameState.LOGGED_IN && b.equals(button(e.getX(), e.getY())))
+			if (b == null || e.isAltDown() || client.getGameState() != GameState.LOGGED_IN || !b.equals(button(e.getX(), e.getY())))
+			{
+				return e;
+			}
+			if (e.getButton() == MouseEvent.BUTTON1)
 			{
 				e.consume();
-				plugin.page(FORWARD.equals(b));
+				if (SWITCH.equals(b))
+				{
+					plugin.switchQuest();
+				}
+				else
+				{
+					plugin.page(FORWARD.equals(b));
+				}
+			}
+			else if (e.getButton() == MouseEvent.BUTTON3 && SWITCH.equals(b))
+			{
+				e.consume();
+				plugin.copyAsks();
 			}
 			return e;
 		}
@@ -125,24 +154,47 @@ class StepOverlay extends OverlayPanel
 		lit = underMouse();
 		panelComponent.getChildren().add(new HeaderRow(s.number + ": " + s.title, GOOD, "of " + s.stops, QUIET));
 		// Above everything that differs in length, so that the buttons stay under the mouse from one step to the next.
-		ButtonRow row = new ButtonRow(lit, BACK, FORWARD);
+		boolean can = s.toSwitch.quest != null;
+		ButtonRow row = new ButtonRow(can || !SWITCH.equals(lit) ? lit : null, SWITCH, BACK, FORWARD);
+		if (!can)
+		{
+			row.grey(SWITCH);
+		}
+		else if (s.toSwitch.flash)
+		{
+			row.pulse(SWITCH, plugin.now());
+		}
+		if (SWITCH.equals(lit) && tooltips != null)
+		{
+			tooltips.add(new Tooltip(plugin.switchTip()));
+		}
 		panelComponent.getChildren().add(row);
 		line(s.place, QUIET);
+		if (s.toSwitch.said != null)
+		{
+			line(s.toSwitch.said, BANK);
+		}
+		if (s.close != null)
+		{
+			line(Shown.CLOSE + s.close, BANK);
+			line(Shown.CLOSE_HOW, QUIET);
+		}
 		if (s.lead.paused)
 		{
 			line("The route waits: you chose " + s.lead.chosen + " in Quest Helper.", BANK);
-			line("Press Go on in the side panel to return to the route.", QUIET);
+			line(Shown.RETURN, QUIET);
 		}
 		if (s.until != null)
 		{
 			// Only what Quest Helper does not know: where our route leaves this quest. These lines stay as they are for the whole part.
 			if (s.lead.open != null)
 			{
-				line("Open " + s.lead.open + " in Quest Helper.", BANK);
+				line(Shown.OPEN + s.lead.open, BANK);
+				line(s.openHow(), QUIET);
 			}
 			else if (s.lead.quest != null)
 			{
-				line("Quest Helper: " + s.lead.quest, QUIET);
+				line(Shown.HELPER + s.lead.quest, QUIET);
 			}
 			line("Until: " + Shown.cut(s.until, LONGEST_UNTIL), Color.WHITE);
 			if (s.lead.probablyOver)
@@ -153,24 +205,52 @@ class StepOverlay extends OverlayPanel
 		else
 		{
 			line(Shown.cut(s.words(), LONGEST_TEXT), Color.WHITE);
-			if (s.ours() && s.lead.quest != null && s.line.diary)
+			String helper = s.helperLine();
+			if (helper != null)
+			{
+				// On the way to a quest, and at a task of a diary that Quest Helper shows: what to have open there.
+				line(helper, s.lead.open != null ? BANK : QUIET);
+				if (s.lead.open != null)
+				{
+					line(s.openHow(), QUIET);
+				}
+			}
+			else if (s.ours() && s.lead.quest != null && s.line.diary)
 			{
 				// A task of a diary: Quest Helper has the diary, but may show another of its tasks first. Ours is the one that counts here.
 				line("Also in Quest Helper, under " + s.lead.quest + ". It may show another task first.", QUIET);
 			}
-			if (s.goal.note != null)
+			if (s.note() != null)
 			{
-				line(s.goal.note, BANK);
+				line(s.note(), BANK);
 			}
 			else if (s.inBank())
 			{
 				line("You have this in your bank. No need to get it.", BANK);
 			}
+			if (s.hunt != null && s.hunt.warn != null)
+			{
+				line(s.hunt.warn, BAD);
+			}
+			if (s.hunt != null && s.hunt.note != null)
+			{
+				// The level of the monster to kill for a drop; in red when it is above the player's own.
+				line(s.hunt.note, s.hunt.danger ? BAD : QUIET);
+			}
+		}
+		// What this step, or this part of the quest, only gathers: how many are there, in whatever form.
+		for (Gather.Count c : s.gathered)
+		{
+			line(c.words(), c.done() ? GOOD : c.inBank() ? BANK : Color.WHITE);
 		}
 		if (s.coins != null)
 		{
 			line(s.coins, s.coinsQuiet ? QUIET : BANK);
 		}
+		// What the coming steps need that is not with you, said while there is still a bank to go to.
+		BankLines.add(panelComponent, BankLines.box(s));
+		// The pack: at a bank what can go and how many places to keep free, elsewhere a word only when the room runs out.
+		BankLines.add(panelComponent, ItemLines.box(s));
 		danger(s);
 		if (s.check != null)
 		{
@@ -184,8 +264,14 @@ class StepOverlay extends OverlayPanel
 		{
 			line(s.way, QUIET);
 		}
+		if (s.staff != null)
+		{
+			line(s.staff.text, s.staff.missing ? BAD : BANK);
+		}
 		items(s);
 		transport();
+		// For packing at a bank, whatever the transport above leads to.
+		panelComponent.getChildren().addAll(TeleportLines.along(teleports == null ? null : teleports.along()));
 		int answers = s.lead.helper || s.until != null ? 0 : s.answers.size();
 		for (int i = 0; i < Math.min(MOST_ANSWERS, answers); i++)
 		{
@@ -252,7 +338,7 @@ class StepOverlay extends OverlayPanel
 		danger.getChildren().clear();
 		// While Quest Helper guides it is about this whole part of the quest, so that you can get ready for it.
 		boolean part = s.until != null;
-		List<Guide.Foe> foes = s.foes;
+		List<Guide.Foe> foes = s.danger();
 		if (foes.isEmpty() && !s.fight)
 		{
 			return;
@@ -299,7 +385,7 @@ class StepOverlay extends OverlayPanel
 				continue;
 			}
 			// Where to get on matters for the first one only: the others start where that one ends.
-			transport.getChildren().add(LineComponent.builder().left(name).right(i > 0 || r.from == null ? "" : r.from.brief(plugin.here())).rightColor(QUIET).build());
+			transport.getChildren().add(TeleportLines.ride(name, i > 0 || r.from == null ? "" : r.from.brief(plugin.here()), teleports == null ? null : teleports.word(r)));
 		}
 		if (rides.size() > MOST_RIDES)
 		{

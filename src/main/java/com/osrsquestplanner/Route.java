@@ -51,12 +51,73 @@ class Route
 			{
 				Spot at = RouteFile.spot(p.at, !p.about);
 				// It comes before the step it is for, and the box says so.
-				Line l = new Line(Line.Kind.PICKUP, s, -1, "shop".equals(p.how) ? "Buy first" : "Get first", pickupText(p), at, "get|" + p.item + "|" + p.quantity + "|" + place(at));
+				boolean make = "make".equals(p.how);
+				// A route that does not say what a thing is made from: the way to make it that fits the place it names.
+				List<Guide.Make> ways = make && p.uses.isEmpty() && p.tools.isEmpty() ? guide.ways(p.item, p.from) : Collections.emptyList();
+				Guide.Make recipe = ways.isEmpty() ? null : ways.get(0);
+				String from = make && p.from.isEmpty() && recipe != null && recipe.at != null && ways.size() == 1 ? recipe.at : p.from;
+				boolean gather = "gather".equals(p.how);
+				Guide.Shop station = "shop".equals(p.how) ? guide.shop(from) : make || gather ? guide.station(from) : null;
+				if (station == null && (gather || "drop".equals(p.how)))
+				{
+					// A crate to search, a bush to pick from, a patch to rake: a thing that stands there, not a monster.
+					station = guide.thing(from);
+				}
+				// The step keeps its name whatever the plugin learns about furnaces later.
+				String key = "get|" + p.item + "|" + p.quantity + "|" + place(at);
+				if (at == null && station != null && (make || gather))
+				{
+					// The route names no place: the furnace beside the stop, when the plugin knows of one.
+					at = station.beside(stop.spot());
+				}
+				List<Line.Use> uses = new ArrayList<>();
+				if (make)
+				{
+					// The route counts the materials for the whole pickup; a recipe for one.
+					(recipe == null ? p.uses : recipe.uses).forEach(u -> uses.add(new Line.Use(u.item, guide.itemIds(u.item), recipe == null ? u.quantity : (int) Math.min((long) u.quantity * p.quantity, Integer.MAX_VALUE), false)));
+					(recipe == null ? p.tools : recipe.tools).forEach(t -> uses.add(new Line.Use(t, guide.itemIds(t), 1, true)));
+				}
+				else
+				{
+					// What it takes to get it: an axe, a net, a rake. A patch is raked with a rake, whether the route says so or not.
+					p.tools.forEach(t -> uses.add(new Line.Use(t, guide.itemIds(t), 1, true)));
+					boolean raked = (station != null && "Rake".equalsIgnoreCase(station.option)) || ("Weeds".equalsIgnoreCase(p.item) && (gather || "drop".equals(p.how)));
+					if (raked && uses.stream().noneMatch(u -> "Rake".equalsIgnoreCase(u.name)))
+					{
+						uses.add(new Line.Use("Rake", guide.itemIds("Rake"), 1, true));
+					}
+				}
+				// A shop whose name ends with a full stop gets no second one.
+				String plain = pickupText(p, from, station);
+				plain = plain.endsWith(".") ? plain : plain + ".";
+				Making making = make ? Making.of(p.item, Math.max(1, p.quantity), uses, from, station, ways.size() > 1) : null;
+				String worked = make ? null : worked(p, from, station, uses, uses.stream().anyMatch(u -> "Rake".equalsIgnoreCase(u.name)) && (gather || "drop".equals(p.how)));
+				String words = (making != null ? making.text : worked != null ? worked : plain) + (p.needs.isEmpty() ? "" : " Needs " + String.join(", ", p.needs) + ".");
+				Line l = new Line(Line.Kind.PICKUP, s, -1, "shop".equals(p.how) ? "Buy first" : make ? "Make first" : "Get first", words, at, key);
+				l.making = making;
+				l.says = worked != null || (making != null && making.full);
+				if (making == null && p.quantity > 1)
+				{
+					// Where the amount and the name stand in the words, so that a part of the amount can be said: Line.say.
+					String what = p.quantity + " " + p.item;
+					int cut = words.indexOf(what);
+					if (cut >= 0)
+					{
+						l.lead = words.substring(0, cut);
+						l.tail = words.substring(cut + what.length());
+					}
+				}
 				l.item = p.item;
 				l.quantity = p.quantity;
 				l.ids = guide.itemIds(p.item);
 				l.stock = p.stock;
-				l.seller = "shop".equals(p.how) ? guide.shop(p.from) : null;
+				l.quests = p.quests;
+				l.seller = station;
+				l.make = make;
+				l.gather = gather;
+				l.from = from;
+				l.guess = ways.size() > 1;
+				l.uses = uses;
 				l.parts = p.parts.stream().map(x -> new Line.Part(guide.itemIds(x.item), x.stock)).collect(Collectors.toList());
 				lines.add(l);
 			}
@@ -83,16 +144,20 @@ class Route
 					l.quest = quest;
 					l.step = step;
 					l.helpers = guide.helpers(visit.quest, visit.kind);
+					diaryMark(l, guide, visit, null);
 					lines.add(l);
 				}
 				for (RouteFile.Extra e : visit.extra)
 				{
 					Line l = new Line(Line.Kind.STEP, s, v, visit.quest, e.text, RouteFile.spot(e.at, false), "text|" + visit.quest + "|" + e.text);
 					l.helpers = guide.helpers(visit.quest, visit.kind);
+					diaryMark(l, guide, visit, e);
 					l.diary = "diary".equals(visit.kind);
 					lines.add(l);
 				}
 			}
+			// The planner's bank visits, each at its place among the lines of this stop.
+			BankStep.add(lines, first[s], s, stop, guide);
 		}
 		first[file.stops.size()] = lines.size();
 		if (lines.isEmpty())
@@ -114,7 +179,103 @@ class Route
 			: null;
 		Route route = new Route(file, lines, first, new ArrayList<>(quests), notice);
 		route.findHandedOut();
+		route.findPrey(guide);
+		route.findAlike(guide);
+		route.findTrips();
 		return route;
+	}
+
+	/** In the words of a trip that the planner put in to get things, before the quests it is for. For a route text that does not list the things. */
+	static final String TRIP = "the route does not pass a place that has";
+
+	/**
+	 * For a trip that the planner put in to get things: which lines those things are. The route text names them; an older one does not,
+	 * and then everything that is got at the stop of the trip belongs to it. Tracker passes over a trip when the player has it all.
+	 */
+	private void findTrips()
+	{
+		for (int i = 0; i < lines.size(); i++)
+		{
+			Line l = lines.get(i);
+			RouteFile.Stop stop = file.stops.get(l.stop);
+			RouteFile.Visit visit = l.kind == Line.Kind.STEP && l.visit >= 0 && l.visit < stop.visits.size() ? stop.visits.get(l.visit) : null;
+			if (visit == null || !"prep".equals(visit.kind) || (visit.trip == null && !l.text.contains(TRIP)))
+			{
+				continue;
+			}
+			List<Integer> things = new ArrayList<>();
+			for (int k = first[l.stop]; k < first[l.stop + 1]; k++)
+			{
+				Line x = lines.get(k);
+				if (x.kind == Line.Kind.PICKUP && (visit.trip == null || visit.trip.stream().anyMatch(n -> n.equalsIgnoreCase(x.item))))
+				{
+					things.add(k);
+				}
+			}
+			l.trip = things.stream().mapToInt(Integer::intValue).toArray();
+		}
+	}
+
+	/**
+	 * For each thing to get: what the steps of its quests take in its place. A step that asks for any pickaxe is served by the rune one
+	 * in the bank as well as by the bronze one that the route would buy; and where the route names only a kind of thing ("Nails"), the
+	 * step with that name says which items it means. When several steps ask, only what all of them take counts. A route that does not
+	 * say which quests a thing is for: only a step item of the very same name counts, in the quests of this route.
+	 */
+	private void findAlike(Guide guide)
+	{
+		Map<String, int[]> found = new HashMap<>();
+		for (Line l : lines)
+		{
+			if (l.kind == Line.Kind.PICKUP && l.item != null)
+			{
+				l.alike = found.computeIfAbsent(l.item.toLowerCase(java.util.Locale.ENGLISH) + "|" + String.join("|", l.quests), k -> alike(l, guide));
+			}
+		}
+	}
+
+	private int[] alike(Line l, Guide guide)
+	{
+		boolean named = !l.quests.isEmpty();
+		Set<Integer> all = null;
+		for (String name : named ? l.quests : quests)
+		{
+			Guide.Quest q = guide.quest(name);
+			for (Guide.Step s : q == null ? Collections.<Guide.Step>emptyList() : q.all())
+			{
+				for (Guide.Item x : s.items == null ? Collections.<Guide.Item>emptyList() : s.items)
+				{
+					if (x.maybe || x.ids == null || x.ids.length == 0 || x.name == null || !(x.name.equalsIgnoreCase(l.item) || (named && overlap(x.ids, l.ids))))
+					{
+						continue;
+					}
+					Set<Integer> these = new LinkedHashSet<>();
+					for (int id : x.ids)
+					{
+						these.add(id);
+					}
+					if (all == null)
+					{
+						all = these;
+					}
+					else
+					{
+						all.retainAll(these);
+					}
+				}
+			}
+		}
+		Set<Integer> out = new LinkedHashSet<>();
+		for (int id : l.ids)
+		{
+			out.add(id);
+		}
+		if (all == null || !out.addAll(all))
+		{
+			// No step says more than the item itself.
+			return new int[0];
+		}
+		return out.stream().mapToInt(Integer::intValue).toArray();
 	}
 
 	/**
@@ -142,6 +303,34 @@ class Route
 			{
 				Line l = lines.get(i);
 				l.inQuest |= l.kind == Line.Kind.PICKUP && !l.parts.isEmpty() && l.parts.stream().allMatch(p -> handed.stream().anyMatch(h -> overlap(p.ids, h.ids)));
+			}
+		}
+	}
+
+	/** For what the route gets as a drop: who drops it, see Hunt. The lines of a stop's pickups are in the order of the route file. */
+	private void findPrey(Guide guide)
+	{
+		for (int s = 0; s < file.stops.size(); s++)
+		{
+			List<RouteFile.Pickup> all = file.stops.get(s).pickups;
+			int next = 0;
+			for (int i = first[s]; i < first[s + 1]; i++)
+			{
+				Line l = lines.get(i);
+				if (l.kind != Line.Kind.PICKUP)
+				{
+					continue;
+				}
+				// Each pickup has a line of its own. Found by its name, in case a line is ever left out.
+				while (next < all.size() && !java.util.Objects.equals(all.get(next).item, l.item))
+				{
+					next++;
+				}
+				RouteFile.Pickup p = next < all.size() ? all.get(next++) : null;
+				if (p != null && "drop".equals(p.how))
+				{
+					l.prey = guide.prey(p.item, p.from);
+				}
 			}
 		}
 	}
@@ -212,12 +401,35 @@ class Route
 		return false;
 	}
 
+	/**
+	 * For a line of an achievement diary: what the game marks when it is done, see Line.task. From the route when it says so; for a route
+	 * copied before that, from the name of the visit and the words of the task, when those leave no doubt.
+	 */
+	private static void diaryMark(Line l, Guide guide, RouteFile.Visit visit, RouteFile.Extra extra)
+	{
+		if (!"diary".equals(visit.kind))
+		{
+			return;
+		}
+		String task = extra != null && extra.task != null ? extra.task : visit.task;
+		String reward = extra != null && extra.reward != null ? extra.reward : visit.reward;
+		String found = task != null && !task.isEmpty() ? task : reward != null && !reward.isEmpty() ? reward : guide.diaryMark(visit.quest, extra != null ? extra.text : l.text);
+		l.task = found;
+		l.tier = guide.tierOf(found);
+	}
+
 	private static String place(Spot at)
 	{
 		return at == null ? "" : at.x + "," + at.y;
 	}
 
-	private static String pickupText(RouteFile.Pickup p)
+	/** "the spinning wheel", "the Fire Altar": a place to make something at, as it reads in a sentence. */
+	static String the(String place)
+	{
+		return "the " + (place.substring(1).equals(place.substring(1).toLowerCase(java.util.Locale.ENGLISH)) ? place.substring(0, 1).toLowerCase(java.util.Locale.ENGLISH) + place.substring(1) : place);
+	}
+
+	private static String pickupText(RouteFile.Pickup p, String from, Guide.Shop station)
 	{
 		String what = (p.quantity > 1 ? p.quantity + " " : "") + p.item;
 		String text;
@@ -230,7 +442,8 @@ class Route
 				text = "Buy " + what + (p.from.isEmpty() ? "" : " at " + p.from);
 				break;
 			case "make":
-				text = "Make " + what + (p.from.isEmpty() ? "" : " at: " + p.from);
+				// With a person, at a thing; and as the route has it when the plugin knows neither.
+				text = "Make " + what + (from.isEmpty() ? "" : station == null ? " at: " + from : station.objects.length == 0 ? " with " + from : " at " + the(from));
 				break;
 			case "drop":
 				text = "Get " + what + (p.from.isEmpty() ? "" : ", dropped by " + p.from);
@@ -238,7 +451,34 @@ class Route
 			default:
 				text = "Get " + what + (p.from.isEmpty() ? "" : " from " + p.from);
 		}
-		return text + (p.needs.isEmpty() ? "" : ". Needs " + String.join(", ", p.needs)) + ".";
+		return text;
+	}
+
+	/** Menu options that get something out of a thing that stands there, as they read in a sentence. */
+	private static final List<String> WORKS = java.util.Arrays.asList("Search", "Open", "Loot", "Dig", "Chop down", "Chop", "Cut", "Cut down", "Mine", "Shake", "Harvest", "Check", "Milk", "Pick", "Pick-from", "Take", "Take-from", "Collect", "Fill", "Grab");
+
+	/**
+	 * For something that comes out of a thing that stands there, such as a crate, a bush or a farming patch: what to do with it, in the
+	 * words of its menu option. "Search the Crate for 6 Goblin mail.", "Rake the patch for Weeds." Null when the plugin does not know the
+	 * thing or its option, or when it is a person.
+	 */
+	private static String worked(RouteFile.Pickup p, String from, Guide.Shop station, List<Line.Use> uses, boolean raked)
+	{
+		if (raked)
+		{
+			// A farming patch, whatever the wiki calls the page it is on.
+			return "Rake the patch for " + (p.quantity > 1 ? p.quantity + " " : "") + p.item + ". You need the " + uses.stream().map(u -> u.name).collect(java.util.stream.Collectors.joining(" and the ")) + ".";
+		}
+		if (station == null || station.objects.length == 0 || station.option == null || !WORKS.contains(station.option) || !("gather".equals(p.how) || "drop".equals(p.how)))
+		{
+			return null;
+		}
+		String what = (p.quantity > 1 ? p.quantity + " " : "") + p.item;
+		String thing = Making.plain(from);
+		String with = uses.isEmpty() ? "" : " You need the " + uses.stream().map(u -> u.name).collect(java.util.stream.Collectors.joining(" and the ")) + ".";
+		String verb = station.option.replaceAll("-from$", "");
+		boolean out = station.option.startsWith("Pick") || station.option.startsWith("Take") || station.option.equals("Collect");
+		return (thing.equalsIgnoreCase(p.item) ? verb + " " + what + "." : out ? verb + " " + what + " from the " + thing + "." : verb + " the " + thing + " for " + what + ".") + with;
 	}
 
 	/** As the box calls a line: the stop, a point, and the number of the line there. */
@@ -267,7 +507,8 @@ class Route
 	{
 		Line from = lines.get(line);
 		int i = line + 1;
-		while (joins(from) && i < lines.size() && joins(lines.get(i)) && lines.get(i).title.equals(from.title))
+		// Each task of a diary is a part of its own: the game marks them one by one.
+		while (joins(from) && i < lines.size() && joins(lines.get(i)) && lines.get(i).title.equals(from.title) && java.util.Objects.equals(lines.get(i).task, from.task))
 		{
 			i++;
 		}
@@ -284,7 +525,7 @@ class Route
 	{
 		Line from = lines.get(line);
 		int i = line;
-		while (joins(from) && i > 0 && joins(lines.get(i - 1)) && lines.get(i - 1).title.equals(from.title))
+		while (joins(from) && i > 0 && joins(lines.get(i - 1)) && lines.get(i - 1).title.equals(from.title) && java.util.Objects.equals(lines.get(i - 1).task, from.task))
 		{
 			i--;
 		}
@@ -294,6 +535,18 @@ class Route
 	int stops()
 	{
 		return file.stops.size();
+	}
+
+	private Boolean bankSteps;
+
+	/** Whether the planner's bank visits are lines of this route. Not in a route from before they were sent along. */
+	boolean bankSteps()
+	{
+		if (bankSteps == null)
+		{
+			bankSteps = lines.stream().anyMatch(l -> l.kind == Line.Kind.BANK);
+		}
+		return bankSteps;
 	}
 
 	RouteFile.Stop stop(Line l)

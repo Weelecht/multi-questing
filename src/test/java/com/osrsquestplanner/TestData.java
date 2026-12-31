@@ -21,7 +21,15 @@ class TestData
 	{
 		try (InputStream in = PlannerRoutePlugin.class.getResourceAsStream(Guide.FILE))
 		{
-			return Guide.read(GSON, new InputStreamReader(in, StandardCharsets.UTF_8));
+			Guide g = Guide.read(GSON, new InputStreamReader(in, StandardCharsets.UTF_8));
+			try (InputStream more = PlannerRoutePlugin.class.getResourceAsStream(Guide.MONSTERS))
+			{
+				if (more != null)
+				{
+					g.readMonsters(GSON, new InputStreamReader(more, StandardCharsets.UTF_8));
+				}
+			}
+			return g;
 		}
 		catch (IOException e)
 		{
@@ -71,20 +79,30 @@ class TestData
 		out.add(s.number + ": " + s.title);
 		out.add("of " + s.stops);
 		out.add(s.place);
+		if (s.toSwitch.said != null)
+		{
+			out.add(s.toSwitch.said);
+		}
+		if (s.close != null)
+		{
+			out.add(Shown.CLOSE + s.close);
+			out.add(Shown.CLOSE_HOW);
+		}
 		if (s.lead.paused)
 		{
 			out.add("The route waits: you chose " + s.lead.chosen + " in Quest Helper.");
-			out.add("Press Go on in the side panel to return to the route.");
+			out.add(Shown.RETURN);
 		}
 		if (s.until != null)
 		{
 			if (s.lead.open != null)
 			{
-				out.add("Open " + s.lead.open + " in Quest Helper.");
+				out.add(Shown.OPEN + s.lead.open);
+				out.add(s.openHow());
 			}
 			else if (s.lead.quest != null)
 			{
-				out.add("Quest Helper: " + s.lead.quest);
+				out.add(Shown.HELPER + s.lead.quest);
 			}
 			out.add("Until: " + Shown.cut(s.until, StepOverlay.LONGEST_UNTIL));
 			if (s.lead.probablyOver)
@@ -95,7 +113,15 @@ class TestData
 		else
 		{
 			out.add(Shown.cut(s.text, StepOverlay.LONGEST_TEXT));
-			if (s.ours() && s.lead.quest != null && s.line.diary)
+			if (s.helperLine() != null)
+			{
+				out.add(s.helperLine());
+				if (s.lead.open != null)
+				{
+					out.add(s.openHow());
+				}
+			}
+			else if (s.ours() && s.lead.quest != null && s.line.diary)
 			{
 				out.add("Also in Quest Helper, under " + s.lead.quest + ". It may show another task first.");
 			}
@@ -104,6 +130,10 @@ class TestData
 				out.add("You have this in your bank. No need to get it.");
 			}
 		}
+		s.gathered.forEach(c -> out.add(c.words()));
+		// What the coming lines need that is not with the player: see Needs.
+		BankLines.box(s).forEach(x -> out.add(x.text));
+		ItemLines.box(s).forEach(x -> out.add(x.text));
 		if (!s.foes.isEmpty() || s.fight)
 		{
 			out.add(s.foes.isEmpty() ? (s.until != null ? "A fight in this part." : "This step is a fight.") : s.until != null ? "Monsters in this part" : "Monsters");
@@ -175,6 +205,10 @@ class TestData
 		final Map<String, Integer> levels = new HashMap<>();
 		final Map<Integer, Integer> bag = new HashMap<>();
 		final Set<String> finished = new HashSet<>();
+		/** Quests that the game lists as begun. Everything else that is not finished counts as not begun. */
+		final Set<String> started = new HashSet<>();
+		/** Diary tasks that the game marks as done, and tiers whose reward is collected. */
+		final Set<String> diaries = new HashSet<>();
 		Spot here;
 
 		@Override
@@ -196,12 +230,44 @@ class TestData
 		}
 
 		@Override
+		public boolean started(String id)
+		{
+			return started.contains(id) && !finished.contains(id);
+		}
+
+		@Override
+		public boolean untouched(String id)
+		{
+			return !started.contains(id) && !finished.contains(id);
+		}
+
+		@Override
+		public boolean diary(String id)
+		{
+			return diaries.contains(id);
+		}
+
+		@Override
 		public int carried(int[] ids)
 		{
 			int n = 0;
 			for (int id : ids)
 			{
 				n += bag.getOrDefault(id, 0);
+			}
+			return n;
+		}
+
+		/** What of the bag is worn or held in the hand. */
+		final Set<Integer> worn = new HashSet<>();
+
+		@Override
+		public int worn(int[] ids)
+		{
+			int n = 0;
+			for (int id : ids)
+			{
+				n += worn.contains(id) ? bag.getOrDefault(id, 0) : 0;
 			}
 			return n;
 		}

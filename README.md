@@ -20,17 +20,28 @@ The plugin shows where you are in the route, which quest to do now and up to whi
 - **When to switch.** The route leaves a quest where another one can be served on the same trip, and comes back to it later.
 - **What to bring.** Only what you have to bring: for this part of the quest, and for everything at the stop that comes next, of all quests together. It says whether you have it with you, in the bank or not yet. What a quest hands out on the spot is left to Quest Helper.
 - **Moves on by itself** when a quest's progress, a talk, a place or an item shows that the part is done. Next, Back, Skip and Undo are always there.
+- **Switch.** One button takes Quest Helper to the quest of the route. It pulses when it is time to press it.
 - **What comes next.** The next stops of the plan are numbers on the minimap and the world map.
+- **Where a quest starts.** Who gives a quest of the plan is outlined in blue, with "Start:" and the quest's name, from the journey there until the game lists the quest as started. Also beside Quest Helper's own mark.
+- **An orange path.** The path that the plugin asks Shortest Path for is an orange line, in the world and on both maps. The colour is a setting, and a switch gives back the look you chose in Shortest Path, whose settings are never changed.
 - **Travel, shopping and training between quests** are steps of their own, marked in the game. Every kind of marking has its own switch.
-- **Buy first.** What a step needs is bought or picked up before it: the path leads to the shop, the seller is outlined, and the way to the step itself only shows once you carry the item. What you have in the bank is taken out, not bought again.
+- **Who to travel with.** On a journey the captain, pilot, quetzal, rug merchant, fairy ring, spirit tree or whatever takes you there is outlined in green, with what to choose: "Captain Tobias: Musa Point". Also without Shortest Path.
+- **What comes after this, around you.** The person, object or item you need now is outlined in green, and so is the door or ladder that is next on the way. What the next steps need has a thin light grey outline when it is near, so you see where you will go after this: blue where a quest starts, red-orange where monsters are. Nothing leads to these outlines, and they never cover what Quest Helper marks.
+- **Buy first.** What a step needs is bought or picked up before it: the path leads to the shop, the seller is outlined, and the way to the step itself only shows once you carry the item. What you have in the bank is taken out, not bought again: nothing is marked, signed or said for it at its shop, and with 3 of 5 in the bank only 2 are asked for. A shopping trip for things you already have is passed over. Open your bank once so that the plugin knows what is in it; it remembers the last look.
+- **Make first.** Something to make is a step of its own, and the box says how in one sentence: "Use the Weeds on the Pot to make a Pot of weeds", "Use the Flax on the Spinning wheel to make 2 Bow string". Both items are outlined in your inventory, the first with a 1 and the second with a 2. The path leads to the furnace, wheel or anvil, which is outlined, and the box lists what it is made from and what of that you miss. Where more than two things go together, it names what you need and no order.
+- **Crates, bushes and patches.** Where an item comes out of a thing that stands there, the box says what to do with it, "Search the Crate for 6 Goblin mail" or "Rake the patch for Weeds. You need the Rake", and the thing is outlined.
+- **Bank first.** Each visit to a bank that the planner made is a step of its own, with the way to that bank and a list of what to take out and what to put away. Between the visits the box says ahead of time what the coming steps need that is not with you: "Take before you go: ...". In the open bank those items have a frame with the number still to take. Paint only.
+- **What to keep, what to bank.** The part "Items" of the side panel lists what you carry, wear and have in the bank by when the route next needs it, in how many steps and at which stop, and what you are done with. With the bank open, an orange frame is on everything in your pack that can go, and a short list says how many places that frees. Tools that several quests use stay with you.
+- **Room in the pack.** Before a stretch without a bank the box says how many places to keep free for what the quests hand out and what is picked up, and says so ahead when it cannot fit in one go.
 - **Coins.** The box says about how many coins the coming purchases, fares and fees take before the next bank, and how many more to take. In the bank the coins are marked until you carry enough.
 - **In a shop** it outlines what the route wants bought, with how many more, until you have them. It says when the shop has too few or your coins will not reach. It never buys anything.
+- **Teleports ready?** Each teleport on the way says whether its runes or its item are with you, in the bank or missing. At a bank the box lists what the next teleports still need, and the open bank shows a frame around those items. Paint only.
 - **Remembers** the route and your place in it for each account.
 - **Without Quest Helper** it shows and marks every step of a quest itself. That is the fallback, and a setting for those who want it.
 
 ## What it does not do
 
-It only shows information. It never clicks, types or changes a menu. In fights it marks nothing and gives no advice: it only says beforehand which monsters a quest asks you to face. It contacts no server.
+It only shows information. It never clicks, types or changes a menu. In the fights of a quest it marks nothing and gives no advice: it only says beforehand which monsters a quest asks you to face. Where the route sends you to kill a monster for an item, it outlines the monsters that drop it, and the item once it lies on the floor; how to fight is left to you. It contacts no server.
 
 ## How it works, from your account to your route
 
@@ -70,9 +81,20 @@ Open [`demo/test-route.txt`](demo/test-route.txt), press **Copy raw file**, and 
 
 Install Quest Helper with it: this plugin is made to be used together with it. Shortest Path is optional and works as soon as you install it.
 
-**For now you open each quest in Quest Helper yourself.** At the start of each part the box says which one: "Open Waterfall Quest in Quest Helper." Another plugin cannot tell Quest Helper which quest to show yet; that is proposed in [2756](https://github.com/Zoinkwiz/quest-helper/pull/2756) and [2846](https://github.com/Zoinkwiz/quest-helper/pull/2846). Once it can, the quest opens by itself.
+**For now you open each quest in Quest Helper yourself.** The box says which one, from the start of the journey to it: "Quest Helper: open Waterfall Quest", and the **Switch** button in the box pulses slowly. There are two ways:
 
-While Quest Helper guides a quest, Multi questing draws no marks of its own inside it. To see its own steps instead, choose "Our own steps" under "Guide inside a quest" in the settings.
+- Right-click the quest in the game's quest list and choose **Start Quest Helper**. For a diary: **Start Helper** in the list of diaries.
+- Or press **Switch**. It copies the quest's name. Paste it in Quest Helper's search box and click the quest.
+
+After either one the line is calm until the route comes to another quest. The pulse stops during a fight, and you can switch it off in the settings.
+
+When the route does something that is not a quest, such as a purchase, Quest Helper would go on pointing at the quest you left. The box says so for a short while: "Quest Helper: close Waterfall Quest". The X on its page closes it. Back at a quest, the box says which one to open.
+
+Another plugin cannot tell Quest Helper which quest to show yet; that is proposed in [2756](https://github.com/Zoinkwiz/quest-helper/pull/2756) and [2846](https://github.com/Zoinkwiz/quest-helper/pull/2846). **Switch** already sends that request. Once Quest Helper listens, each quest opens by itself, and **Switch** takes it back to the quest of the route whenever you looked at another one.
+
+To report a fault: a right click on **Switch** copies the last requests to Quest Helper and its answers. No name and nothing of your account is in them.
+
+While Quest Helper guides a quest, Multi questing puts no mark on what Quest Helper marks. It only adds thin grey outlines on what comes later; "Coming targets" in the settings turns them off. To see its own steps instead, choose "Our own steps" under "Guide inside a quest" in the settings.
 
 ## What is new
 
@@ -87,6 +109,6 @@ Java 11. `./gradlew test` runs the tests, `./gradlew run` starts a developer Run
 - The code is under the [BSD 2-Clause licence](LICENSE).
 - The quest texts are shortened and adapted from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki), [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That licence, not BSD, applies to those texts.
 - Some places, ids and progress numbers come from [Quest Helper](https://github.com/Zoinkwiz/quest-helper), BSD 2-Clause.
-- What each teleport needs comes from [Shortest Path](https://github.com/Skretzo/shortest-path), BSD 2-Clause.
+- What each teleport needs, and who or what to travel with, comes from [Shortest Path](https://github.com/Skretzo/shortest-path), BSD 2-Clause.
 
 The notices are in `src/main/resources/com/osrsquestplanner` and on the plugin's About page. This plugin was made with the help of Claude Code. It is not made or endorsed by Jagex, RuneLite or the wiki.

@@ -61,8 +61,8 @@ public class ShopOverlayTest
 		tracker = new Tracker(Route.of(RouteFile.parse(GSON, "{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"One\",\"at\":[3200,3200,0],\"pickups\":["
 			+ "{\"item\":\"Feather\",\"quantity\":12,\"stock\":12,\"how\":\"shop\",\"price\":3},{\"item\":\"Rope\",\"quantity\":2,\"stock\":2,\"how\":\"shop\",\"price\":18}],"
 			+ "\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1\"}]}]}"), GUIDE));
-		// Every look is a new moment of the game.
-		when(client.getGameCycle()).thenAnswer(i -> cycle[0]++);
+		// Every look is a new tick of the game.
+		when(client.getTickCount()).thenAnswer(i -> cycle[0]++);
 		when(client.getCanvasWidth()).thenReturn(765);
 		when(client.getCanvasHeight()).thenReturn(503);
 		when(client.getWidget(InterfaceID.Shopmain.ITEMS)).thenReturn(list);
@@ -133,6 +133,31 @@ public class ShopOverlayTest
 		bag.carried(of(995, 100));
 		bag.noted(Collections.emptyMap());
 		assertEquals("dropped", Arrays.asList("1: 12, has 5"), labels());
+	}
+
+	/** The plan is worked out once a game tick, however many pictures are drawn in it; a window that opens does not wait. */
+	@Test
+	public void worksThePlanOutOnceATick()
+	{
+		when(client.getTickCount()).thenReturn(40);
+		assertEquals(Arrays.asList("1: 12, has 5", "2: 2 more"), labels());
+		int reads = overlay.reads;
+		bag.carried(of(FEATHER, 4));
+		for (int i = 0; i < 50; i++)
+		{
+			overlay.plan();
+		}
+		assertEquals("fifty pictures, one tick", reads, overlay.reads);
+		assertEquals("the bag is looked at again with the next tick", Arrays.asList("1: 12, has 5", "2: 2 more"), labels());
+		when(client.getTickCount()).thenReturn(41);
+		assertEquals(Arrays.asList("1: 8, has 5", "2: 2 more"), labels());
+		assertEquals(reads + 1, overlay.reads);
+		// The window closes and opens again within one tick: the marks are there at once.
+		when(list.isHidden()).thenReturn(true);
+		assertTrue(overlay.plan().isEmpty());
+		when(list.isHidden()).thenReturn(false);
+		assertEquals(Arrays.asList("1: 8, has 5", "2: 2 more"), labels());
+		assertEquals(reads + 3, overlay.reads);
 	}
 
 	@Test

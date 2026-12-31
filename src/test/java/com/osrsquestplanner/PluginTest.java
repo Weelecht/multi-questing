@@ -304,8 +304,11 @@ public class PluginTest
 		ticks(1);
 		assertEquals("asked for the next quest, in case it listens by now", 1, sent("questhelper", "start").stream().filter(q -> q.equals("Cook's Assistant")).count());
 		assertEquals("Cook's Assistant", plugin.shown().lead.open);
-		// After the first moments we cannot know whether it is open there: one calm line that is right either way.
-		ticks(Conductor.FRESH);
+		// We cannot look into Quest Helper: the line stays until the player says with the Switch button that the quest is open there.
+		ticks(50);
+		assertEquals("Cook's Assistant", plugin.shown().lead.open);
+		plugin.clipboard = x -> true;
+		plugin.switchQuest();
 		assertNull(plugin.shown().lead.open);
 		assertEquals("Cook's Assistant", plugin.shown().lead.quest);
 		assertTrue(plugin.shown().lead.helper);
@@ -380,7 +383,12 @@ public class PluginTest
 		ticks(Conductor.SETTLE + Conductor.UNHEARD + 2);
 		assertEquals("Dragon Slayer I", plugin.shown().lead.open);
 		sameWords("asked to open the quest by hand");
-		ticks(Conductor.FRESH);
+		plugin.clipboard = x -> true;
+		plugin.switchQuest();
+		assertEquals(Shown.COPIED, plugin.shown().toSwitch.said);
+		sameWords("Switch pressed, the name is copied");
+		ticks(PlannerRoutePlugin.SAID_TICKS + 1);
+		assertNull(plugin.shown().toSwitch.said);
 		sameWords("the calm line");
 		questHelperSays("Dragon Slayer I");
 		ticks(1);
@@ -767,7 +775,7 @@ public class PluginTest
 
 	private List<WorldPoint> targets()
 	{
-		return sent.stream().filter(m -> m.getNamespace().equals("shortestpath") && m.getName().equals("path")).map(m -> (WorldPoint) m.getData().get("target")).collect(Collectors.toList());
+		return sent.stream().filter(m -> m.getNamespace().equals("shortestpath") && m.getName().equals("path") && !settingsOnly(m)).map(m -> (WorldPoint) m.getData().get("target")).collect(Collectors.toList());
 	}
 
 	/** Quest Helper leads and draws no path itself: ours goes to the step it shows, or to the one in the box when that is somewhere else. */
@@ -1821,6 +1829,9 @@ public class PluginTest
 		load(visit("Rune Mysteries", "1-4"));
 		ticks(1);
 		assertFalse(plugin.bankSeen());
+		// Never seen for this character: said once in the game's chat, and not again on the next ticks.
+		ticks(3);
+		verify(client, org.mockito.Mockito.times(1)).addChatMessage(eq(net.runelite.api.ChatMessageType.GAMEMESSAGE), eq(""), org.mockito.ArgumentMatchers.contains("open your bank once"), org.mockito.ArgumentMatchers.isNull());
 		openBank(container(1944, 3));
 		ticks(1);
 		assertNull("not while it is open", saved.get("one.bank"));
@@ -1837,12 +1848,24 @@ public class PluginTest
 		ticks(1);
 		assertTrue(plugin.bankSeen());
 		assertEquals(3, ((Bag) field("bag").get(plugin)).owned(new int[]{1944}));
-		// Another character has a bank of its own.
+		set("bankAsked", false);
+		ticks(2);
+		verify(client, org.mockito.Mockito.times(1)).addChatMessage(any(), anyString(), org.mockito.ArgumentMatchers.contains("open your bank once"), any());
+		// Another character has a bank of its own, and is told that it was not seen: once it has a route to follow.
 		character("Someone Else", 8);
 		account = "two";
 		changeAccount();
 		ticks(1);
 		assertFalse(plugin.bankSeen());
+		if (plugin.tracker() == null)
+		{
+			verify(client, org.mockito.Mockito.times(1)).addChatMessage(any(), anyString(), org.mockito.ArgumentMatchers.contains("open your bank once"), any());
+			load(visit("Rune Mysteries", "1-4"));
+			ticks(1);
+		}
+		verify(client, org.mockito.Mockito.times(2)).addChatMessage(any(), anyString(), org.mockito.ArgumentMatchers.contains("open your bank once"), any());
+		ticks(2);
+		verify(client, org.mockito.Mockito.times(2)).addChatMessage(any(), anyString(), org.mockito.ArgumentMatchers.contains("open your bank once"), any());
 		// The same settings with another owner: not taken over.
 		saved.put("two.bank", saved.get("one.bank"));
 		changeAccount();
@@ -1901,6 +1924,227 @@ public class PluginTest
 		bus.post(loading);
 		ticks(1);
 		assertTrue(scene.items().isEmpty());
+	}
+
+	/**
+	 * Something a monster drops: those monsters are outlined, not the others around; the box says whom to kill; when the thing lies on
+	 * the floor it is marked and the monsters go thin; with the amount carried every mark goes.
+	 */
+	@Test
+	public void marksWhoDropsTheThing() throws Exception
+	{
+		character("Made Up Hero", 7);
+		int feather = TestData.GUIDE.itemIds("Feather")[0];
+		net.runelite.api.NPC chicken = person(7001);
+		net.runelite.api.NPC dead = person(7001);
+		when(dead.isDead()).thenReturn(true);
+		net.runelite.api.NPC theirs = person(7001);
+		net.runelite.api.Player other = mock(net.runelite.api.Player.class);
+		when(theirs.getInteracting()).thenReturn(other);
+		net.runelite.api.NPC farmer = person(7003);
+		standAmong(3100, 3100, farmer, dead, theirs, chicken);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText("{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"A field\",\"at\":[3100,3100,0],\"pickups\":["
+			+ "{\"item\":\"Feather\",\"quantity\":5,\"stock\":5,\"how\":\"drop\",\"from\":\"Chicken\",\"at\":[3102,3100,0]}],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1-4\"}]}]}"));
+		Line get = plugin.tracker().route.lines.get(0);
+		get.prey = Arrays.asList(new Hunt.Prey("Chicken", new int[]{7001}, new int[0], true));
+		Scene scene = injector.getInstance(Scene.class);
+		ticks(3);
+		assertEquals(Line.Kind.PICKUP, plugin.tracker().current().kind);
+		assertEquals("the one to kill: not the dead one, not the one another player fights, not the farmer", Arrays.asList(chicken), scene.prey());
+		assertFalse(scene.preyThin());
+		assertEquals("Kill Chicken for Feather: 0 of 5", plugin.shown().words());
+		assertTrue(scene.marks().contains("monsters to kill"));
+		// Somebody else's feathers on the floor change nothing.
+		ground(0, item(feather, net.runelite.api.TileItem.OWNERSHIP_OTHER));
+		ticks(1);
+		assertFalse(scene.preyThin());
+		assertTrue(scene.items().isEmpty());
+		// Our own: marked, the first thing to go for, and the chicken thin meanwhile.
+		net.runelite.api.TileItem dropped = item(feather, net.runelite.api.TileItem.OWNERSHIP_SELF);
+		when(dropped.getQuantity()).thenReturn(3);
+		ground(0, dropped);
+		ticks(1);
+		assertTrue(scene.preyThin());
+		assertEquals(Arrays.asList(chicken), scene.prey());
+		assertEquals(Arrays.asList(dropped), scene.items().stream().map(i -> i.item).collect(Collectors.toList()));
+		assertEquals(3, plugin.hunt().lying);
+		assertEquals("Pick up Feather: 0 of 5", plugin.shown().words());
+		// Picked up: back to the chicken, with the count.
+		bus.post(new ItemDespawned(tileOf.get(dropped), dropped));
+		bus.post(new ItemContainerChanged(InventoryID.INV, container(feather, 3)));
+		ticks(1);
+		assertFalse(scene.preyThin());
+		assertEquals("Kill Chicken for Feather: 3 of 5", plugin.shown().words());
+		// All five carried: the line is over and every mark goes.
+		bus.post(new ItemContainerChanged(InventoryID.INV, container(feather, 5)));
+		ticks(6);
+		assertEquals(Line.Kind.STEP, plugin.tracker().current().kind);
+		assertTrue("every mark goes", scene.prey().isEmpty());
+		assertNull(plugin.hunt());
+		assertNull(plugin.shown().hunt);
+	}
+
+	/**
+	 * Where a quest of the plan starts is blue, with the quest's name, while the game lists the quest as not begun: the one who gives it
+	 * and nobody else, and not in the usual colour as well. When the game lists it as started the usual mark is back.
+	 */
+	@Test
+	public void theStartOfAQuestIsBlue() throws Exception
+	{
+		character("Made Up Hero", 7);
+		net.runelite.api.NPC duke = person(815);
+		net.runelite.api.NPC other = person(7003);
+		standAmong(3209, 3222, duke, other);
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(2);
+		Starts starts = injector.getInstance(Starts.class);
+		Scene scene = injector.getInstance(Scene.class);
+		assertEquals("Start: Rune Mysteries", starts.word());
+		assertEquals("the one who gives the quest, nobody else", Arrays.asList(duke), starts.people());
+		assertTrue("our own mark for this step is the blue one", starts.present() && starts.marks(duke) && !starts.marks(other));
+		assertEquals("nobody else outlines him", -1, starts.theirs());
+		assertEquals(StartOverlay.WIDTH, StartOverlay.width(starts.theirs()));
+		// The game lists the quest as started: the usual mark.
+		doAnswer(i ->
+		{
+			questState[0] = 0;
+			return null;
+		}).when(client).runScript(any());
+		ticks(2);
+		assertNull(starts.word());
+		assertFalse(starts.marks(duke));
+		assertEquals(Arrays.asList(duke), scene.people());
+	}
+
+	/** From the journey on, and beside Quest Helper's own mark: there ours is wider than its outline, which then lies inside ours. */
+	@Test
+	public void theStartIsBlueOnTheJourneyAndBesideQuestHelper() throws Exception
+	{
+		install("Quest Helper");
+		character("Made Up Hero", 7);
+		net.runelite.api.NPC duke = person(815);
+		standAmong(3100, 3100, duke);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText("{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"Lumbridge\",\"at\":[3209,3222,1],\"travel\":\"Lumbridge Teleport\","
+			+ "\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1-4\"}]}]}"));
+		ticks(2);
+		Starts starts = injector.getInstance(Starts.class);
+		assertEquals(Line.Kind.TRAVEL, plugin.tracker().current().kind);
+		assertEquals("Start: Rune Mysteries", starts.word());
+		assertEquals(Arrays.asList(duke), starts.people());
+		assertFalse("the present line is the journey", starts.present());
+		ticks(Conductor.SETTLE + 4);
+		questHelperSays("Rune Mysteries");
+		ticks(6);
+		assertTrue(plugin.shown().lead.helper);
+		assertEquals("still marked, beside Quest Helper's own mark", Arrays.asList(duke), starts.people());
+		assertEquals("Quest Helper's outline is 4 wide unless the player chose otherwise", 4, starts.theirs());
+		assertEquals(4 + StartOverlay.AROUND, StartOverlay.width(starts.theirs()));
+		general.put("outlineThickness", "6");
+		ticks(1);
+		assertEquals(6 + StartOverlay.AROUND, StartOverlay.width(starts.theirs()));
+	}
+
+	/** What we said last to Shortest Path about its settings. */
+	private Map<?, ?> lastLook()
+	{
+		return (Map<?, ?>) sent.stream().filter(m -> m.getNamespace().equals("shortestpath") && m.getName().equals("path") && m.getData().containsKey("config")).reduce((a, b) -> b).get().getData().get("config");
+	}
+
+	/**
+	 * Our own path is a line in our own colour. That is said to Shortest Path with the path and held there in memory only: nothing is
+	 * written into its settings (onlyOurOwnSettings checks that after every test). Another colour is said at once, without a new path;
+	 * switched off, the path looks the way the player chose in Shortest Path.
+	 */
+	@Test
+	public void ourPathIsALineInOurColour() throws Exception
+	{
+		install("Shortest Path");
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(3);
+		assertEquals(new java.awt.Color(255, 140, 0), ((Map<?, ?>) lastPath().get("config")).get("colourPath"));
+		assertEquals("Lines", ((Map<?, ?>) lastPath().get("config")).get("pathStyle"));
+		int paths = sent("shortestpath", "path").size();
+		when(config.pathColour()).thenReturn(java.awt.Color.MAGENTA);
+		ticks(1);
+		assertEquals("no new path", paths, sent("shortestpath", "path").size());
+		assertEquals(java.awt.Color.MAGENTA, lastLook().get("colourPath"));
+		when(config.pathLook()).thenReturn(false);
+		ticks(1);
+		assertEquals("no new path", paths, sent("shortestpath", "path").size());
+		assertFalse(lastLook().containsKey("colourPath"));
+		assertFalse(lastLook().containsKey("pathStyle"));
+	}
+
+	/**
+	 * The path that Quest Helper asks for itself looks like ours while the plan is on that quest. Between two of its steps Quest Helper
+	 * clears the path, and Shortest Path forgets with it what it was told: it is said again.
+	 */
+	@Test
+	public void questHelpersOwnPathLooksLikeOurs() throws Exception
+	{
+		install("Quest Helper", "Shortest Path");
+		general.put("useShortestPath", "true");
+		load(visit("Rune Mysteries", "1-4"));
+		ticks(Conductor.SETTLE + 4);
+		questHelperSays("Rune Mysteries");
+		ticks(6);
+		assertTrue(plugin.shown().lead.helper);
+		assertEquals(new java.awt.Color(255, 140, 0), lastLook().get("colourPath"));
+		assertEquals("Lines", lastLook().get("pathStyle"));
+		int before = sent.size();
+		bus.post(new PluginMessage("shortestpath", "clear"));
+		ticks(2);
+		assertTrue("said again after Quest Helper cleared the path", sent.subList(before + 1, sent.size()).stream()
+			.anyMatch(m -> settingsOnly(m) && ((Map<?, ?>) m.getData().get("config")).containsKey("colourPath")));
+		// The player takes the look away: Quest Helper's path is as the player chose in Shortest Path.
+		when(config.pathLook()).thenReturn(false);
+		ticks(1);
+		assertFalse(lastLook().containsKey("colourPath"));
+	}
+
+	/**
+	 * While the plan gets something, our path leads there. A Quest Helper that still has a quest open, and is set to draw its own way,
+	 * puts its path over ours, or takes ours away as it closes. Ours is drawn again, and the two do not take turns.
+	 */
+	@Test
+	public void ourPathWinsWhileThePlanDoesSomethingElse() throws Exception
+	{
+		install("Quest Helper", "Shortest Path");
+		general.put("useShortestPath", "true");
+		character("Made Up Hero", 7);
+		standAmong(3100, 3100);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText("{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"Lumbridge\",\"at\":[3210,3222,0],\"travel\":\"Lumbridge teleport\",\"pickups\":["
+			+ "{\"item\":\"Feather\",\"quantity\":5,\"stock\":5,\"how\":\"shop\",\"from\":\"A shop\",\"at\":[3130,3100,0]}],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1-4\"}]}]}"));
+		ticks(Conductor.SETTLE + 3);
+		WorldPoint shop = new WorldPoint(3130, 3100, 0);
+		assertEquals("our path goes to the shop", shop, targets().get(targets().size() - 1));
+		int ours = targets().size();
+		// Quest Helper's own path, for the quest that it still has open.
+		Map<String, Object> theirs = new HashMap<>();
+		theirs.put("start", new WorldPoint(3100, 3100, 0));
+		theirs.put("target", new WorldPoint(3000, 3000, 0));
+		bus.post(new PluginMessage("shortestpath", "path", theirs));
+		ticks(4);
+		assertEquals("ours again, one time", ours + 2, targets().size());
+		assertEquals(shop, targets().get(targets().size() - 1));
+		// It keeps at it: ours comes back, but not at every turn.
+		int before = targets().size();
+		for (int i = 0; i < 4; i++)
+		{
+			bus.post(new PluginMessage("shortestpath", "path", theirs));
+			ticks(1);
+		}
+		long again = targets().stream().skip(before).filter(shop::equals).count();
+		assertTrue("drawn again " + again + " times in four ticks", again <= 1);
+		ticks(10);
+		assertEquals("and ours has the last word", shop, targets().get(targets().size() - 1));
+		// As it closes, Quest Helper takes the path away.
+		before = targets().size();
+		bus.post(new PluginMessage("shortestpath", "clear"));
+		ticks(10);
+		assertEquals("drawn again", before + 1, targets().size());
+		assertEquals(shop, targets().get(targets().size() - 1));
+		general.clear();
 	}
 
 	private static net.runelite.api.NPC person(int id)
@@ -2031,8 +2275,10 @@ public class PluginTest
 		character("Made Up Hero", 7);
 		int feather = TestData.GUIDE.itemIds("Feather")[0];
 		standAt(3100, 3100);
-		SwingUtilities.invokeAndWait(() -> plugin.loadText("{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"Lumbridge\",\"at\":[3210,3222,0],\"travel\":\"Lumbridge teleport\",\"pickups\":["
-			+ "{\"item\":\"Feather\",\"quantity\":5,\"stock\":5,\"how\":\"shop\",\"price\":2,\"from\":\"A shop\",\"at\":[3130,3100,0]}],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1-4\"}]}]}"));
+		// A stop without a bank beside it: the feathers are needed there, so they are fetched from the bank now.
+		String route = "{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"PLACE\",\"at\":AT,\"travel\":\"Lumbridge teleport\",\"pickups\":["
+			+ "{\"item\":\"Feather\",\"quantity\":5,\"stock\":5,\"how\":\"shop\",\"price\":2,\"from\":\"A shop\",\"at\":[3130,3100,0]}],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1-4\"}]}]}";
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(route.replace("PLACE", "A field").replace("AT", "[3160,3300,0]")));
 		openBank(container(feather, 5));
 		when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(null);
 		// Some ticks for the ways with and without a teleport, which nobody answers here.
@@ -2044,6 +2290,182 @@ public class PluginTest
 		assertTrue(plugin.goal().spot.same(bank.at));
 		assertEquals(new WorldPoint(bank.at.x, bank.at.y, bank.at.plane), targets().get(targets().size() - 1));
 		assertNull("nothing to pay for what is there", plugin.shown().coins);
+		// On the way to a stop with a bank beside it, they are taken out there: said, and nothing is held.
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(route.replace("PLACE", "Lumbridge").replace("AT", "[3210,3222,0]")));
+		ticks(4);
+		assertEquals(Goal.Kind.BANK, plugin.goal().kind);
+		assertFalse(plugin.goal().holds);
+		assertEquals("Feather is in your bank. Take 5 out at the bank in Lumbridge.", plugin.goal().note);
+		assertEquals("the box keeps the journey's own words", plugin.shown().text, plugin.shown().words());
+	}
+
+	/** Something made with a person, without a place in the route: the one in sight is the goal and gets the mark, until the made thing is carried. */
+	@Test
+	public void leadsToWhereAThingIsMadeWhenTheRouteGivesNoPlace() throws Exception
+	{
+		install("Shortest Path");
+		character("Made Up Hero", 7);
+		int feather = TestData.GUIDE.itemIds("Feather")[0];
+		net.runelite.api.NPC dyer = person(7001);
+		net.runelite.api.NPC other = person(7003);
+		standAmong(3100, 3100, dyer, other);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText("{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"Here\",\"at\":[3100,3100,0],\"pickups\":["
+			+ "{\"item\":\"Feather\",\"stock\":1,\"how\":\"make\",\"from\":\"Dyer\",\"uses\":[{\"item\":\"Rope\"}]}],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1-4\"}]}]}"));
+		Line make = plugin.tracker().route.lines.get(0);
+		assertEquals("Make first", make.title);
+		ticks(2);
+		assertFalse("nobody of that kind is known: the box says how, and nothing is held back", plugin.goal().holds);
+		assertEquals("a place the plugin does not know: as the route has it, with what it takes", "Make a Feather at: Dyer. You need: Rope.", make.text);
+		assertNull(plugin.goal().note);
+		Guide.Shop kind = new Guide.Shop();
+		kind.npcs = new int[]{7001};
+		kind.objects = new int[0];
+		kind.option = "Talk-to";
+		make.seller = kind;
+		Scene scene = injector.getInstance(Scene.class);
+		Spot at = scene.nearest(kind, new Spot(3100, 3100, 0));
+		assertNotNull("the dyer is in sight", at);
+		ticks(8);
+		assertTrue(make == plugin.goal().get);
+		assertTrue(plugin.goal().holds);
+		assertTrue(plugin.goal().place.same(at));
+		assertEquals("the dyer, nobody else", Arrays.asList(dyer), scene.people());
+		assertTrue("the way leads there, unless the player stands there already", plugin.goal().there || targets().contains(new WorldPoint(at.x, at.y, at.plane)));
+		assertTrue(plugin.ahead().signs.isEmpty());
+		assertEquals(Arrays.asList("Feather", "Rope"), plugin.shown().needs.stream().map(n -> n.name).collect(Collectors.toList()));
+		// Made: the line is over by itself, and the mark goes.
+		bus.post(new ItemContainerChanged(InventoryID.INV, container(feather, 1)));
+		ticks(6);
+		assertEquals(Line.Kind.STEP, plugin.tracker().current().kind);
+		assertFalse(plugin.goal().holds);
+		assertTrue(scene.people().isEmpty());
+	}
+
+	/**
+	 * While something is still to buy, the person of the step after it keeps a thin grey outline when the player is near: an outline is not
+	 * a way, and nothing else of that step shows. The seller is the present target. Once it is bought, that person is the present target.
+	 */
+	@Test
+	public void theNextPersonStaysGreyWhileSomethingIsToBuy() throws Exception
+	{
+		install("Shortest Path");
+		character("Made Up Hero", 7);
+		// The quest is begun: where a quest starts that is not begun, the person is blue, not grey.
+		doAnswer(i ->
+		{
+			questState[0] = 0;
+			return null;
+		}).when(client).runScript(any());
+		int feather = TestData.GUIDE.itemIds("Feather")[0];
+		net.runelite.api.NPC keeper = person(7001);
+		net.runelite.api.NPC duke = person(TestData.GUIDE.quest("Rune Mysteries").step(1).npcs[0]);
+		standAmong(3128, 3100, keeper, duke);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText("{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[{\"n\":1,\"place\":\"Lumbridge\",\"at\":[3210,3222,0],\"travel\":\"Lumbridge teleport\",\"pickups\":["
+			+ "{\"item\":\"Feather\",\"quantity\":5,\"stock\":5,\"how\":\"shop\",\"from\":\"A shop\",\"at\":[3130,3100,0]}],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1-4\"}]}]}"));
+		Guide.Shop shop = new Guide.Shop();
+		shop.npcs = new int[]{7001};
+		shop.objects = new int[0];
+		plugin.tracker().route.lines.get(1).seller = shop;
+		// The game tells who is there.
+		bus.post(new net.runelite.api.events.NpcSpawned(keeper));
+		bus.post(new net.runelite.api.events.NpcSpawned(duke));
+		Scene scene = injector.getInstance(Scene.class);
+		Marks marks = injector.getInstance(Marks.class);
+		ticks(3);
+		assertTrue(plugin.goal().holds);
+		assertEquals("the seller is the present target", Arrays.asList(keeper), scene.people());
+		assertEquals("the person of the step after it: thin and grey", Arrays.asList(duke), marks.coming().stream().map(s -> s.person).collect(Collectors.toList()));
+		assertTrue("nothing else of that step: no sign and no walk on the maps", plugin.ahead().signs.isEmpty() && plugin.ahead().legs.isEmpty());
+		assertTrue(marks.now().isEmpty());
+		// Bought: that person is the present target now, so no longer a coming one.
+		bus.post(new ItemContainerChanged(InventoryID.INV, container(feather, 5)));
+		ticks(6);
+		assertFalse(plugin.goal().holds);
+		assertEquals(Arrays.asList(duke), scene.people());
+		assertTrue(marks.coming().stream().noneMatch(s -> s.person == duke || s.person == keeper));
+		// Another route, without that step: nothing of it stays.
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(text(visit("Rune Mysteries", "2-4"))));
+		ticks(2);
+		assertTrue(marks.coming().stream().noneMatch(s -> s.person == duke));
+	}
+
+	private static final String BY_SHIP = "{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"stops\":[%s{\"n\":2,\"place\":\"Musa Point\",\"at\":[2952,3150,0],"
+		+ "\"travel\":\"Ship: Port Sarim - Musa Point\",\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"2-4\"}]}]}";
+
+	private static net.runelite.api.NPC person(int id, String name)
+	{
+		net.runelite.api.NPC n = person(id);
+		when(n.getName()).thenReturn(name);
+		return n;
+	}
+
+	private static List<net.runelite.api.NPC> people(List<Marks.Seen> seen)
+	{
+		return seen.stream().map(s -> s.person).filter(java.util.Objects::nonNull).collect(Collectors.toList());
+	}
+
+	/**
+	 * A journey by ship without Shortest Path: the captain is found by the route's own words, whatever number the game gives him. Thin
+	 * and grey while the ship comes later, the present target with what to choose once it is the journey to make. Nobody else of the crew
+	 * that the words do not name, and on the other side nobody of that journey.
+	 */
+	@Test
+	public void theOneToTravelWithIsMarked() throws Exception
+	{
+		character("Made Up Hero", 7);
+		net.runelite.api.NPC tobias = person(99001, "Captain Tobias");
+		net.runelite.api.NPC cook = person(99002, "Cook");
+		standAmong(3027, 3217, tobias, cook);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(String.format(BY_SHIP, "{\"n\":1,\"place\":\"Port Sarim\",\"at\":[3027,3217,0],\"visits\":[{\"quest\":\"Rune Mysteries\",\"steps\":\"1\"}]},")));
+		bus.post(new net.runelite.api.events.NpcSpawned(tobias));
+		bus.post(new net.runelite.api.events.NpcSpawned(cook));
+		Marks marks = injector.getInstance(Marks.class);
+		ticks(3);
+		assertEquals(Line.Kind.STEP, plugin.tracker().current().kind);
+		assertTrue(marks.now().isEmpty());
+		assertEquals("the ship comes later: thin and grey", Arrays.asList(tobias), people(marks.coming()));
+		plugin.tracker().done();
+		ticks(3);
+		assertEquals(Line.Kind.TRAVEL, plugin.tracker().current().kind);
+		assertEquals("the one to travel with now", Arrays.asList(tobias), people(marks.now()));
+		assertEquals("Captain Tobias: Musa Point", marks.now().get(0).mark.ride);
+		assertTrue(people(marks.coming()).stream().noneMatch(n -> n == tobias));
+		// On the other side: the one who sails back is not for this journey.
+		net.runelite.api.NPC officer = person(14985, "Customs officer");
+		bus.post(new net.runelite.api.events.NpcDespawned(tobias));
+		bus.post(new net.runelite.api.events.NpcDespawned(cook));
+		standAmong(2954, 3146, officer);
+		bus.post(new net.runelite.api.events.NpcSpawned(officer));
+		ticks(3);
+		assertTrue(people(marks.now()).isEmpty());
+		assertTrue(people(marks.coming()).stream().noneMatch(n -> n == officer));
+	}
+
+	/** With Shortest Path: until it has told the way, the route's own words; then what it tells, with what to choose. A way without the ship marks nobody. */
+	@Test
+	public void shortestPathSaysWhoToTravelWith() throws Exception
+	{
+		install("Shortest Path");
+		character("Made Up Hero", 7);
+		net.runelite.api.NPC tobias = person(14979, "Captain Tobias");
+		standAmong(3027, 3217, tobias);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(String.format(BY_SHIP, "")));
+		bus.post(new net.runelite.api.events.NpcSpawned(tobias));
+		Marks marks = injector.getInstance(Marks.class);
+		ticks(2);
+		assertEquals(Line.Kind.TRAVEL, plugin.tracker().current().kind);
+		assertFalse(plugin.trip().told());
+		assertEquals("not told yet: by the route's own words", Arrays.asList(tobias), people(marks.now()));
+		WorldPoint here = new WorldPoint(3027, 3217, 0);
+		WorldPoint quay = new WorldPoint(3029, 3217, 0);
+		WorldPoint deck = new WorldPoint(2956, 3146, 0);
+		List<Map<String, Object>> asked = trips();
+		assertFalse(asked.isEmpty());
+		tripAnswer(asked.get(asked.size() - 1), "TARGET_REACHED", true, Arrays.asList(here, quay, deck, new WorldPoint(2952, 3150, 0)), hop(quay, deck, "Musa Point Captain Tobias 14979", "Musa Point"));
+		ticks(2);
+		assertTrue(plugin.trip().told());
+		assertEquals(Arrays.asList(tobias), people(marks.now()));
+		assertEquals("Captain Tobias: Musa Point", marks.now().get(0).mark.ride);
 	}
 
 	/** An item with the tile it was put on. */
@@ -2160,6 +2582,58 @@ public class PluginTest
 		assertTrue("the name is in the log", logged().stream().noneMatch(m -> m.contains("Hero") || m.contains("999999")));
 	}
 
+	/** Every quest that has a number in the plugin: in progress, the copy has that number, read from the place the plugin's data names. */
+	@Test
+	public void copiesTheNumberOfEveryQuestInProgress() throws Exception
+	{
+		character("Made Up Hero", 7);
+		doAnswer(i ->
+		{
+			questState[0] = 0;
+			return null;
+		}).when(client).runScript(any());
+		java.util.Set<String> inTheGame = Arrays.stream(Quest.values()).map(Enum::name).collect(Collectors.toSet());
+		Map<String, Integer> expected = new HashMap<>();
+		List<String> none = new ArrayList<>();
+		List<String> strange = new ArrayList<>();
+		for (Guide.Quest q : TestData.GUIDE.quests())
+		{
+			if (q.varbit == null && q.varp == null)
+			{
+				none.add(q.name);
+				continue;
+			}
+			if (q.id == null || !inTheGame.contains(q.id))
+			{
+				strange.add(q.name);
+				continue;
+			}
+			// A different value in nearly every place, so that a number read from the wrong one shows.
+			int value = q.varbit != null ? 3 + q.varbit % 97 : 103 + q.varp % 89;
+			numbers.put(q.varbit != null ? -q.varbit : q.varp, value);
+			expected.put(q.id, value);
+		}
+		ticks(3);
+		JsonObject progress = copy().getAsJsonObject("questProgress");
+		assertEquals(expected.keySet(), progress.keySet());
+		expected.forEach((id, value) -> assertEquals(id, value.intValue(), progress.get(id).getAsInt()));
+		none.sort(null);
+		assertEquals("no number of the game that we know", Arrays.asList("Into the Tombs", "Learning the Ropes", "The Frozen Door"), none);
+		assertEquals("a quest that this RuneLite does not know cannot be asked about", new ArrayList<String>(), strange);
+		// Only quests in progress: a finished or unstarted one says nothing, whatever its number is.
+		doAnswer(i ->
+		{
+			int id = i.getArgument(1);
+			questState[0] = id == Quest.DRAGON_SLAYER_I.getId() ? 0 : id % 2 == 0 ? 2 : 1;
+			return null;
+		}).when(client).runScript(any());
+		assertEquals("[DRAGON_SLAYER_I]", copy().getAsJsonObject("questProgress").keySet().toString());
+		// The further signs of a quest in progress go along, and none of a quest that is not.
+		JsonObject signs = copy().getAsJsonObject("questSigns");
+		assertTrue(signs.getAsJsonObject("varbit").has("1832"));
+		assertFalse("Monkey Madness I is not in progress", signs.getAsJsonObject("varbit").has("121"));
+	}
+
 	/** Every field of the example is in the real export, with the same kind of value. */
 	private static void sameShape(String path, JsonObject example, JsonObject real)
 	{
@@ -2244,11 +2718,13 @@ public class PluginTest
 		ticks(Conductor.SETTLE + Conductor.UNHEARD + 2);
 		assertEquals("Dragon Slayer I", plugin.shown().lead.open);
 		picture("quest-helper-by-hand");
-		assertTrue(words(), words().contains("Open Dragon Slayer I in Quest Helper."));
-		ticks(Conductor.FRESH);
+		assertTrue(words(), words().contains("Quest Helper: open Dragon Slayer I"));
+		plugin.clipboard = x -> true;
+		plugin.switchQuest();
+		ticks(PlannerRoutePlugin.SAID_TICKS + 1);
 		assertNull(plugin.shown().lead.open);
 		picture("quest-helper-calm");
-		assertTrue(words(), words().contains("Quest Helper: Dragon Slayer I") && !words().contains("Open "));
+		assertTrue(words(), words().contains("Quest Helper: Dragon Slayer I") && !words().contains(Shown.OPEN));
 	}
 
 	/**
@@ -2369,6 +2845,59 @@ public class PluginTest
 				throw new IllegalStateException(e);
 			}
 		});
+	}
+
+	/** By games necklace to a quest that has not begun. */
+	private static final String JOURNEY = "{\"format\":\"osrs-quest-planner-route\",\"version\":2,\"name\":\"Test\",\"stops\":["
+		+ "{\"n\":1,\"place\":\"Burthorpe\",\"at\":[2900,3550,0],\"travel\":\"Games necklace: Burthorpe\",\"visits\":[{\"quest\":\"A Tail of Two Cats\",\"steps\":\"1-2\"}]}]}";
+
+	/**
+	 * On the way to a quest, Quest Helper has it open from the start, and there is one path on screen. Quest Helper draws none by itself:
+	 * ours leads to where the quest begins. Set to draw its own, its path leads and ours stays away.
+	 */
+	@Test
+	public void onePathOnTheJourneyToAQuest() throws Exception
+	{
+		install("Quest Helper", "Shortest Path");
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(JOURNEY));
+		ticks(Conductor.SETTLE + 1);
+		assertEquals(Line.Kind.TRAVEL, plugin.tracker().current().kind);
+		assertEquals("asked at the start of the journey, for a quest that has not begun", Arrays.asList("A Tail of Two Cats"), sent("questhelper", "start"));
+		questHelperSays("A Tail of Two Cats");
+		ticks(3);
+		assertTrue(plugin.shown().lead.helper);
+		assertTrue(words(), words().contains("Burthorpe to start A Tail of Two Cats") && words().contains("Quest Helper: A Tail of Two Cats"));
+		sameWords("the journey to a quest");
+		picture("journey");
+		Line start = plugin.tracker().target();
+		List<WorldPoint> to = targets();
+		assertEquals("our path leads to where the quest begins", new WorldPoint(start.spot.x, start.spot.y, start.spot.plane), to.get(to.size() - 1));
+		ticks(8);
+		assertEquals("one path, asked once", to.size(), targets().size());
+		int paths = sent("shortestpath", "path").size();
+		int cleared = sent("shortestpath", "clear").size();
+		// Quest Helper is set to draw its own way through Shortest Path.
+		general.put("useShortestPath", "true");
+		ticks(3);
+		assertEquals("ours goes", cleared + 1, sent("shortestpath", "clear").size());
+		ticks(10);
+		assertEquals("and stays away: Quest Helper's path leads, and the two do not take turns", paths, sent("shortestpath", "path").size());
+		assertEquals(cleared + 1, sent("shortestpath", "clear").size());
+		general.clear();
+	}
+
+	/** The Quest Helper of the Plugin Hub cannot be told: at the start of the journey the box says which quest to open there. */
+	@Test
+	public void theJourneyNamesTheQuestToOpen() throws Exception
+	{
+		install("Quest Helper");
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(JOURNEY));
+		ticks(Conductor.SETTLE + Conductor.UNHEARD + 2);
+		assertEquals(Line.Kind.TRAVEL, plugin.tracker().current().kind);
+		assertEquals("A Tail of Two Cats", plugin.shown().lead.open);
+		assertTrue(words(), words().contains("Quest Helper: open A Tail of Two Cats"));
+		sameWords("asked to open the quest at the start of the journey");
+		picture("journey-by-hand");
 	}
 
 	private static void forget(java.awt.Container c)

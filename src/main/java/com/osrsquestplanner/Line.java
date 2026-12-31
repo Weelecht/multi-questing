@@ -8,7 +8,9 @@ class Line
 {
 	enum Kind
 	{
-		TRAVEL, PICKUP, TRAIN, STEP
+		TRAVEL, PICKUP, TRAIN, STEP,
+		/** A visit to a bank that the planner put here: see BankStep. */
+		BANK
 	}
 
 	final Kind kind;
@@ -34,16 +36,73 @@ class Line
 	String item;
 	int quantity;
 	int[] ids = {};
+	/**
+	 * What else counts as having this thing: its own ids together with what the steps of its quests take in its place, such as any pickaxe
+	 * where the route names a bronze one, or the kinds of a thing that the route names without saying which ("Nails"). Route fills it.
+	 * Empty where no step says more than the name: then the ids alone count. Read it through has().
+	 */
+	int[] alike = {};
+	/** The words of the line before and after the amount and the name, so that it can be said with another amount: see say. */
+	String lead;
+	String tail;
+	/**
+	 * For a trip that the planner put in to get things on the way: the lines of those things, as their places in the route. Null for
+	 * every other line. When all of them are behind the player or owned, nobody is sent on the trip.
+	 */
+	int[] trip;
+	/** For something a monster drops: who to kill for it, first the one the route names. Empty for everything else. */
+	List<Hunt.Prey> prey = Collections.emptyList();
 	/** How many to own right after this pickup, or 0 when the route does not say. */
 	int stock;
 	/** What this ingredient becomes. With enough of one of these there is no need for it. */
 	List<Part> parts = Collections.emptyList();
-	/** For something bought: who or what opens the shop, or null when the plugin does not know. */
+	/**
+	 * For a line of an achievement diary: what the game marks when it is done, as Facts.diary reads it. The id of the task, or the name of
+	 * the tier for the line that collects its reward. Null when the route does not say and the words do not tell for certain.
+	 */
+	String task;
+	/** For a diary task: the name of its tier. When that tier's reward is collected, the task is done as well. */
+	String tier;
+	/** The quests this pickup is for, or empty when the route does not say. */
+	List<String> quests = Collections.emptyList();
+	/** For something bought: who or what opens the shop. For something made or gathered: the furnace, wheel, person or tree. Null when the plugin does not know. */
 	Guide.Shop seller;
+	/** Something to make, not to buy or pick up. */
+	boolean make;
+	/** Something to cut, mine, fish or pick from a thing that stands in many places. */
+	boolean gather;
+	/** The name of the shop, the place to make it at or the thing it comes from; empty when the route does not say. */
+	String from = "";
+	/** For something made: the materials and the tools, when the route or the item's one recipe names them. */
+	List<Use> uses = Collections.emptyList();
+	/** There are several ways to make it and the route does not say which: what is named is one of them, as an example. */
+	boolean guess;
+	/** For something made: how, in plain words, and what to outline in the inventory. Null for everything else. */
+	Making making;
+	/** The line's own words say what to click or to use, so no second line repeats it. */
+	boolean says;
 	/** A quest at this same stop hands this out itself, and Quest Helper has that quest: it sends the player for it at the right moment. */
 	boolean inQuest;
 	/** A task of an achievement diary. Quest Helper has the diary, but not this one task alone: our own text stays. */
 	boolean diary;
+
+	/** A material or a tool of something made. */
+	static class Use
+	{
+		final String name;
+		final int[] ids;
+		/** How many this pickup takes in all; 1 for a tool. */
+		final int quantity;
+		final boolean tool;
+
+		Use(String name, int[] ids, int quantity, boolean tool)
+		{
+			this.name = name;
+			this.ids = ids;
+			this.quantity = quantity;
+			this.tool = tool;
+		}
+	}
 
 	static class Part
 	{
@@ -56,6 +115,9 @@ class Line
 			this.stock = stock;
 		}
 	}
+
+	/** For a bank visit: what the plan takes out and puts away there. */
+	BankVisit bank;
 
 	/** For training. */
 	String skill;
@@ -72,10 +134,37 @@ class Line
 		this.key = key;
 	}
 
+	/** The ids to count for "does the player have it": the item's own, and what serves in its place. Empty when the plugin cannot see it. */
+	int[] has()
+	{
+		return alike.length > 0 ? alike : ids;
+	}
+
 	/** Whether the player has what this pickup is for, also in the bank. Only for a route that says how many that is. */
 	boolean owned(Facts facts)
 	{
-		return kind == Kind.PICKUP && stock > 0 && ((ids.length > 0 && facts.owned(ids) >= stock) || parts.stream().anyMatch(p -> p.ids.length > 0 && facts.owned(p.ids) >= p.stock));
+		return kind == Kind.PICKUP && stock > 0 && ((has().length > 0 && facts.owned(has()) >= stock) || parts.stream().anyMatch(p -> p.ids.length > 0 && facts.owned(p.ids) >= p.stock));
+	}
+
+	/**
+	 * For a pickup: how many are still to buy, make or pick up. What the player has already is not got a second time, wherever it is: with
+	 * 3 of 5 in the bank it is 2. owned: how many they have in all; carried: how many of those are with them. An older route does not say
+	 * how many to own: then only what is carried counts.
+	 */
+	int toGet(int owned, int carried)
+	{
+		return Math.max(0, stock > 0 ? stock - owned : toCarry() - carried);
+	}
+
+	int toGet(Facts facts)
+	{
+		return has().length == 0 ? toCarry() : toGet(facts.owned(has()), facts.carried(has()));
+	}
+
+	/** The line's own words with another amount: "Buy 2 Rope at Ned's Handmade Rope." */
+	String say(int n)
+	{
+		return lead == null || tail == null ? text : lead + (n > 1 ? n + " " : "") + item + tail;
 	}
 
 	/** For a pickup: how many to have with you, carried or worn, before it counts as got. That is what is fetched here, never more than the route wants owned. */
@@ -96,13 +185,13 @@ class Line
 	 */
 	boolean got(Facts facts)
 	{
-		return kind == Kind.PICKUP && stock > 0 && (made(facts) || (ids.length > 0 && facts.owned(ids) >= stock && facts.carried(ids) >= toCarry()));
+		return kind == Kind.PICKUP && stock > 0 && (made(facts) || (has().length > 0 && facts.owned(has()) >= stock && facts.carried(has()) >= toCarry()));
 	}
 
 	/** Enough is owned, but it is in the bank or carried as notes: nothing to buy, something to take out. */
 	boolean banked(Facts facts)
 	{
-		return kind == Kind.PICKUP && stock > 0 && ids.length > 0 && !made(facts) && facts.owned(ids) >= stock && facts.carried(ids) < toCarry();
+		return kind == Kind.PICKUP && stock > 0 && has().length > 0 && !made(facts) && facts.owned(has()) >= stock && facts.carried(has()) < toCarry();
 	}
 
 	boolean fight()

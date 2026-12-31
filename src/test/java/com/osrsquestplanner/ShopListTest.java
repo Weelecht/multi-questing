@@ -184,6 +184,25 @@ public class ShopListTest
 		assertTrue("what is not bought is not marked in a shop", plan(route(stop(1, "{\"item\":\"Feather\",\"quantity\":5,\"stock\":5,\"how\":\"spawn\"}")), slot(0, FEATHER, 9)).isEmpty());
 	}
 
+	/** The route sends the player to this very shop for it, and it is not on the shelf: that is said, not passed over in silence. */
+	@Test
+	public void saysWhenTheShopDoesNotSellIt()
+	{
+		Tracker t = route(stop(1, buy("Silk", 2, 2, STALL), buy("Rope", 1, 1, "\"from\":\"Other Shop\"")), stop(2, buy("Needle", 1, 3, STALL)));
+		title = "Fortis Silk Stall";
+		ShopList.Plan p = plan(t, slot(0, FEATHER, 10));
+		assertTrue(p.marks.isEmpty());
+		assertEquals("what another shop sells is not named, what a later stop buys here is", Arrays.asList("This shop does not sell Silk.", "This shop does not sell Needle."), p.notes);
+		assertEquals("by its place as well as by its name", 2, ShopList.wants(t, have, AT_STALL, null, Packs.ALL).stream().filter(w -> w.here).count());
+		game.bag.put(SILK, 2);
+		game.bag.put(NEEDLE, 3);
+		assertTrue("nothing to buy: nothing to say", plan(t, slot(0, FEATHER, 10)).isEmpty());
+		game.bag.clear();
+		assertEquals("on the shelf: no such sentence", Arrays.asList("This shop does not sell Needle."), plan(t, slot(0, SILK, 10)).notes.stream().filter(n -> n.startsWith("This shop")).collect(Collectors.toList()));
+		title = "General Store";
+		assertTrue("a shop that the route does not name stays quiet", plan(t, slot(0, FEATHER, 10)).isEmpty());
+	}
+
 	@Test
 	public void packsCountAsWhatIsInThem()
 	{

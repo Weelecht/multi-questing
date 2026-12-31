@@ -81,9 +81,17 @@ class ShopList
 		final String coin;
 		/** Enough once the pack that you have is opened. */
 		final boolean packed;
+		/** The route buys it in this very shop, by the shop's name or place. */
+		final boolean here;
 
 		Want(String name, int[] ids, int now, int later, int stop, int price, String coin, boolean packed)
 		{
+			this(name, ids, now, later, stop, price, coin, packed, false);
+		}
+
+		Want(String name, int[] ids, int now, int later, int stop, int price, String coin, boolean packed, boolean here)
+		{
+			this.here = here;
 			this.name = name;
 			this.ids = ids;
 			this.now = now;
@@ -253,8 +261,9 @@ class ShopList
 		for (Sum s : sums.values())
 		{
 			int[] ids = s.line.ids;
-			int owned = have.owned(ids);
-			int withYou = have.withYou(ids);
+			// What serves in its place counts as owned too: see Line.has.
+			int owned = have.owned(s.line.has());
+			int withYou = have.withYou(s.line.has());
 			// A pack that is not opened yet is as good as what is in it.
 			int inPacks = 0;
 			int inPacksWithYou = 0;
@@ -273,7 +282,7 @@ class ShopList
 			if (now > 0 || later > 0 || bare > 0)
 			{
 				String coin = s.pickup.coin == null || s.pickup.coin.isEmpty() ? COINS : s.pickup.coin;
-				out.add(new Want(s.line.item, ids, now, later, later > 0 ? s.stop : 0, Math.max(0, s.pickup.price), coin, now == 0 && bare > 0));
+				out.add(new Want(s.line.item, ids, now, later, later > 0 ? s.stop : 0, Math.max(0, s.pickup.price), coin, now == 0 && bare > 0, here(s.pickup, here, shop)));
 			}
 		}
 		return out;
@@ -319,6 +328,11 @@ class ShopList
 			}
 			if (loose == null && pack == null)
 			{
+				// The route sends the player to this shop for it, and it is not on the shelf: better said than nothing marked.
+				if (w.here && (w.now > 0 || w.later > 0))
+				{
+					notes.add("This shop does not sell " + w.name + ".");
+				}
 				continue;
 			}
 			if (w.packed)

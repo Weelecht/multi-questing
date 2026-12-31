@@ -82,9 +82,12 @@ class Trip
 	private int now;
 	private List<WorldPoint> path = Collections.emptyList();
 	private List<Ride> all = Collections.emptyList();
+	/** What there is to click on the whole way, in order: doors, ladders, boats. For the marks in the world (Coming). */
+	private List<Passage> ways = Collections.emptyList();
 	/** How far along the path the player is. */
 	private int at;
 	private volatile List<Ride> rides = Collections.emptyList();
+	private volatile List<Passage> passages = Collections.emptyList();
 	private volatile boolean noWay;
 	private volatile int squares;
 
@@ -100,6 +103,18 @@ class Trip
 	List<Ride> rides()
 	{
 		return rides;
+	}
+
+	/** The doors, ladders and boats that are still to come on the way, in order. */
+	List<Passage> passages()
+	{
+		return passages;
+	}
+
+	/** Whether Shortest Path has told the way to the present goal. Not yet, never without it, and not while its path is switched off. */
+	boolean told()
+	{
+		return !path.isEmpty();
 	}
 
 	/** Minutes until this one can be used, 0 when it can now. */
@@ -247,6 +262,8 @@ class Trip
 		path = Collections.emptyList();
 		all = Collections.emptyList();
 		rides = Collections.emptyList();
+		ways = Collections.emptyList();
+		passages = Collections.emptyList();
 		at = 0;
 		squares = 0;
 		used = -1;
@@ -432,6 +449,7 @@ class Trip
 	{
 		squares = Math.max(0, path.size() - at);
 		rides = all.stream().filter(r -> r.at > at).collect(Collectors.toList());
+		passages = ways.stream().filter(p -> p.at > at).collect(Collectors.toList());
 	}
 
 	void heard()
@@ -454,6 +472,7 @@ class Trip
 			empty();
 			path = w.path;
 			all = found;
+			ways = Passage.of(w.transports, w.path);
 			cost = w.cost;
 			since = now;
 			// Next to it is near enough: people and chests stand on squares that nobody can walk on.
