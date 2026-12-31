@@ -14,7 +14,19 @@ Stop 196 of the [test route](demo/README.md) is one trip to Rellekka that serves
 
 <img src="docs/switch.png" alt="The box on screen in four pictures: Olaf's Quest up to a point, the Switch button lit because it is time for Cold War, Cold War with its items in the bag, then The Fremennik Isles">
 
-The box says how far to go in each quest, with the place and the person in cyan. When it is time for another one, **Switch** lights up. At other times that button is **Stuck**: it finds your place again when the route is not where you are. The **-** folds the box to one line and **+** opens it again.
+The box says how far to go in each quest, with the place and the person in cyan. When it is time for another one, **Switch** lights up. At other times that button is **Stuck**: it finds your place again when the route is not where you are.
+
+### The folded box
+
+Press **-** and the box becomes one line, so that you see more of the game. Press **+** to open it again.
+
+<img src="docs/folded.png" alt="The box on screen in three pictures: open, folded to one line with the quest's name and two buttons, and folded with a red border at a dangerous step">
+
+- One line has the quest's name, **Stuck** or **Switch**, and **+**.
+- The route goes on as usual: steps are ticked, and the path and the outlines stay.
+- **Stuck** and **Switch** still glow when they need you.
+- **A red border means that the current step is dangerous.** Open the box to see why. The border goes away after that step.
+- It stays folded until you open it. You can choose a key for it in the settings: "Key to fold the box".
 
 ### The order of the tasks
 
@@ -29,6 +41,7 @@ The side panel has everything in the order to do it: how to get there, what to b
 - **Quests:** which quest to do now, how far, and when to switch
 - **Quest Helper:** guides you inside each quest; **Switch** takes it to the right one
 - **Progress:** follows the game and moves on by itself; **Stuck** finds your place when it does not
+- **Small on screen:** the box folds to one line, with a red border at a dangerous step
 - **Path:** an orange line to the next step, with who to travel with outlined
 - **Items:** what to buy, gather or make first, and where
 - **Bank:** what to take out, what to put away, what you need later. The bank opens with only the things to take out (needs RuneLite's Bank Tags)

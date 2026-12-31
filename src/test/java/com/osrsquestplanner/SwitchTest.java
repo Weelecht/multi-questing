@@ -1462,6 +1462,56 @@ public class SwitchTest
 		ImageIO.write(row(new BufferedImage[]{one, two, three, four}, new String[]{"1. " + a, "2. Time to switch", "3. " + b, "4. " + c}), "png", new File(out, "readme-switch.png"));
 	}
 
+	/** The picture of the README with the box open, in one line, and in one line at a dangerous step. */
+	@Test
+	public void drawsTheFoldedBoxForTheReadme() throws Exception
+	{
+		install("Quest Helper");
+		String route = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("demo/test-route.txt")), java.nio.charset.StandardCharsets.UTF_8);
+		SwingUtilities.invokeAndWait(() -> plugin.loadText(route));
+		ItemManager items = injector.getInstance(ItemManager.class);
+		when(items.canonicalize(anyInt())).thenAnswer(i -> i.getArgument(0));
+		holds(net.runelite.api.gameval.InventoryID.BANK, "Coins", 5000);
+		holds(net.runelite.api.gameval.InventoryID.INV, "Coins", 5000);
+		// The first safe step of the test route with a dangerous one of the same quest and stop right after it, and few words in the box.
+		List<Line> lines = plugin.tracker().route.lines;
+		int at = -1;
+		for (int i = 0; i + 1 < lines.size() && at < 0; i++)
+		{
+			Line a = lines.get(i);
+			Line b = lines.get(i + 1);
+			if (a.kind == Line.Kind.STEP && b.kind == Line.Kind.STEP && a.quest != null && a.quest == b.quest && a.stop == b.stop)
+			{
+				plugin.new Actions().jump(i);
+				boolean safe = !plugin.shown().fight;
+				plugin.new Actions().jump(i + 1);
+				if (safe && plugin.shown().fight && a.title.length() <= 18)
+				{
+					plugin.new Actions().jump(i);
+					picks(a.title);
+					ticks(8);
+					at = box().getHeight() <= 120 ? i : -1;
+				}
+			}
+		}
+		assertTrue("a dangerous step after a safe one", at >= 0);
+		plugin.new Actions().jump(at);
+		picks(lines.get(at).title);
+		ticks(8);
+		BufferedImage open = box();
+		when(config.folded()).thenReturn(true);
+		BufferedImage folded = box();
+		assertTrue(folded.getHeight() + " of " + open.getHeight(), 2 * folded.getHeight() < open.getHeight());
+		plugin.new Actions().jump(at + 1);
+		ticks(8);
+		assertTrue(plugin.shown().fight);
+		BufferedImage danger = box();
+		when(config.folded()).thenReturn(false);
+		File out = new File(System.getProperty("pictures"));
+		out.mkdirs();
+		ImageIO.write(row(new BufferedImage[]{open, folded, danger}, new String[]{"1. Open", "2. Folded", "3. Dangerous step"}), "png", new File(out, "readme-folded.png"));
+	}
+
 	/** Puts these things and amounts in the bag or the bank. */
 	private void holds(int where, Object... things)
 	{
@@ -1560,7 +1610,8 @@ public class SwitchTest
 			x += boxes[i].getWidth();
 			if (i < boxes.length - 1)
 			{
-				int y = top + 60;
+				int low = Math.min(boxes[i].getHeight(), boxes[i + 1].getHeight());
+				int y = top + (low < 60 ? low / 2 : 60);
 				g.fillRect(x + 7, y - 2, 12, 5);
 				g.fillPolygon(new int[]{x + 18, x + 28, x + 18}, new int[]{y - 8, y, y + 9}, 3);
 			}
