@@ -1,10 +1,7 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.stream.IntStream;
 
 /**
  * The 28 places of the pack against what the lines up to the next bank fill them with: what the route has picked up, bought or made, and
@@ -21,73 +18,47 @@ final class Room
 	static final int PLACES = 28;
 
 	/** Free places now, or -1 when not known. */
-	final int free;
+	int free;
 	/** Places to have free now so that everything up to the next bank fits. */
-	final int peak;
+	int peak;
 	/** The number is a lower bound. */
-	final boolean least;
+	boolean least;
 	/** The quest that fills most of them, or null. */
-	final String quest;
+	String quest;
 	/** Places that putting away what is marked frees. */
-	final int out;
+	int out;
 	/** Places that what is still to take out of the bank fills. */
-	final int in;
+	int in;
 	/** Above 0 at a bank: so many places are missing even with everything put away that can go. */
-	final int shortBy;
+	int shortBy;
 	/** The number of the stop before which to come back to a bank, or 0. */
-	final int splitStop;
-	final String splitQuest;
+	int splitStop;
+	String splitQuest;
 	/** What can stay in the bank until then. */
-	final List<String> second;
+	final List<String> second = new ArrayList<>();
 	/** The number of the stop of the next bank, or 0. */
-	final int bankStop;
+	int bankStop;
 	/** The name of the nearest bank, or null. */
-	final String near;
+	String near;
 	/** At a bank visit whose list asks for food: how many pieces the plan names, or 0. */
-	final int food;
-	final boolean atBank;
+	int food;
+	boolean atBank;
 	/** The plan itself goes more than once on this stretch, at a stop that the bank visit in the box does not speak for: how often, or 0. */
-	final int rounds;
+	int rounds;
 	/** The number of the stop it does that at, or 0. */
-	final int roundsStop;
+	int roundsStop;
 	/** Whole stops of the stretch were counted with the plan's numbers. */
-	final boolean planned;
+	boolean planned;
 	/** The bank visit in the box says itself how often to go (BankStep.rounds): then there is nothing to add about room. */
-	final boolean trips;
+	boolean trips;
 	/** Places that food takes or is to take: it gives way, so they count as free for everything else. */
-	final int flex;
+	int flex;
 	/** A pickup of the stop the player is at that is more than a pack holds: its name and how many pieces, or null. It is not in the count. */
-	final String bulk;
-	final int bulkUnits;
+	String bulk;
+	int bulkUnits;
 	/** The bank visit says to go more than once, and with what is really carried it fits in one go: the plan packs to fewer places than there are. */
-	final boolean once;
+	boolean once;
 
-	private Room(int free, Walk w, int out, int in, int shortBy, int splitStop, String splitQuest, List<String> second, int bankStop, String near, int food, boolean atBank, boolean trips, int flex, String bulk)
-	{
-		this.trips = trips;
-		this.flex = flex;
-		// By the walk alone: the plan's numbers of a stop that goes in turns have the turns in them, and the walk is never too low.
-		this.once = trips && atBank && free >= 0 && w.bulk < 0 && free + out - in + flex >= Math.max(w.own, w.plan ? 0 : w.peak);
-		this.bulk = bulk;
-		this.bulkUnits = bulk == null ? 0 : w.bulkUnits;
-		this.free = free;
-		this.peak = w.peak;
-		this.least = w.least;
-		this.quest = w.quest;
-		this.out = out;
-		this.in = in;
-		this.shortBy = shortBy;
-		this.splitStop = splitStop;
-		this.splitQuest = splitQuest;
-		this.second = second;
-		this.bankStop = bankStop;
-		this.near = near;
-		this.food = food;
-		this.atBank = atBank;
-		this.rounds = trips ? 0 : w.rounds;
-		this.roundsStop = trips ? 0 : w.roundsStop;
-		this.planned = w.plan;
-	}
 
 	/** One pass over the lines up to the next bank. */
 	static final class Walk
@@ -118,6 +89,13 @@ final class Room
 		/** The plan goes more than once at a stop of the stretch: how often, and the number of that stop. */
 		int rounds;
 		int roundsStop;
+
+		/** So many places are filled during this line. capacity: how many there are, or -1. */
+		void fill(int places, int line, int capacity)
+		{
+			peak = Math.max(peak, places);
+			over = capacity >= 0 && places > capacity && over < 0 ? line : over;
+		}
 	}
 
 	/** Free places once what is marked is put away and what is listed is taken out. */
@@ -142,7 +120,7 @@ final class Room
 		Map<Integer, Integer> sim = new HashMap<>(h.pack);
 		taking.forEach((id, n) -> sim.merge(id, n, Bag::plus));
 		Map<String, Integer> byQuest = new HashMap<>();
-		java.util.Set<int[]> asked = new java.util.HashSet<>();
+		Set<int[]> asked = new HashSet<>();
 		int now = 0;
 		int start = Math.max(0, from);
 		int count = Math.max(0, Math.min(end, r.lines.size() - 1) - start + 1);
@@ -162,12 +140,12 @@ final class Room
 			w.before[i - start] = now;
 			w.asks[i - start] = -1;
 			top = now;
-			if (t.tick(i) != Tracker.Tick.OPEN)
+			if (!t.isOpen(i))
 			{
 				continue;
 			}
-			Line l = r.lines.get(i);
-			if (l.kind == Line.Kind.PICKUP)
+			Line l = r.line(i);
+			if (l.isPickup())
 			{
 				if (l.item == null || Needs.COINS == (l.ids.length > 0 ? l.ids[0] : -1))
 				{
@@ -217,35 +195,27 @@ final class Room
 				}
 				now += places - freed;
 				byQuest.merge(l.quests.isEmpty() ? "" : l.quests.get(0), places, Integer::sum);
-				w.peak = Math.max(w.peak, now);
 				top = Math.max(top, now);
-				if (capacity >= 0 && now > capacity && w.over < 0)
-				{
-					w.over = i;
-				}
+				w.fill(now, i, capacity);
 				continue;
 			}
-			if (l.kind != Line.Kind.STEP || l.step == null)
+			if (!l.isStep() || l.step == null)
 			{
 				continue;
 			}
 			RoomTable.Quest q = x.table.quest(l.title);
-			for (int[] a : q == null ? Collections.<int[]>emptyList() : q.asks)
+			for (int[] a : q == null ? List.<int[]>of() : q.asks)
 			{
 				// The guide of the quest asks for free places in so many words: at this step, or from the first step of its section that the route has.
 				if (l.step.n < a[0] || l.step.n > a[1] || !asked.add(a))
 				{
 					continue;
 				}
-				w.peak = Math.max(w.peak, now + a[2]);
+				w.fill(now + a[2], i, capacity);
 				top = Math.max(top, now + a[2]);
 				w.asks[i - start] = Math.max(w.asks[i - start], now + a[2]);
 				w.least |= a[3] != 0;
 				byQuest.merge(l.title, a[2], Math::max);
-				if (capacity >= 0 && now + a[2] > capacity && w.over < 0)
-				{
-					w.over = i;
-				}
 			}
 			List<RoomTable.Event> events = x.table.events(l.title, l.step.n);
 			for (RoomTable.Event e : events)
@@ -270,12 +240,8 @@ final class Room
 				w.least |= e.least;
 				byQuest.merge(l.title, add, Integer::sum);
 			}
-			w.peak = Math.max(w.peak, now);
 			top = Math.max(top, now);
-			if (capacity >= 0 && now > capacity && w.over < 0)
-			{
-				w.over = i;
-			}
+			w.fill(now, i, capacity);
 			for (RoomTable.Event e : events)
 			{
 				if (e.places < 0 && !e.stack && e.ids.length > 0)
@@ -292,7 +258,7 @@ final class Room
 		}
 		w.last = now;
 		int most = 0;
-		for (Map.Entry<String, Integer> e : byQuest.entrySet())
+		for (var e : byQuest.entrySet())
 		{
 			if (e.getValue() > most && !e.getKey().isEmpty())
 			{
@@ -324,33 +290,19 @@ final class Room
 
 	private static boolean work(Line l)
 	{
-		return l.kind != Line.Kind.TRAVEL && l.kind != Line.Kind.BANK;
+		return !l.isTravel() && !l.isBank();
 	}
 
 	/** Everything that happens at the stop lies in the stretch: outside it there is only its journey and its bank visits. */
 	private static boolean whole(Route r, int stop, int from, int last)
 	{
-		for (int i = r.firstLine(stop); i < r.endLine(stop); i++)
-		{
-			if ((i < from || i > last) && work(r.lines.get(i)))
-			{
-				return false;
-			}
-		}
-		return true;
+		return IntStream.range(r.firstLine(stop), r.endLine(stop)).noneMatch(i -> (i < from || i > last) && work(r.line(i)));
 	}
 
 	/** The first line of the stop in the stretch at which something happens, or -1. */
 	private static int begins(Route r, int stop, int from, int last)
 	{
-		for (int i = Math.max(from, r.firstLine(stop)); i <= last && i < r.endLine(stop); i++)
-		{
-			if (work(r.lines.get(i)))
-			{
-				return i;
-			}
-		}
-		return -1;
+		return IntStream.range(Math.max(from, r.firstLine(stop)), Math.min(last + 1, r.endLine(stop))).filter(i -> work(r.line(i))).findFirst().orElse(-1);
 	}
 
 	/**
@@ -366,20 +318,14 @@ final class Room
 		{
 			return;
 		}
-		int s = r.lines.get(from).stop;
-		int e = r.lines.get(last).stop;
-		boolean any = false;
-		for (int j = s; j <= e && !any; j++)
-		{
-			any = numbers(r, j) != null && begins(r, j, from, last) >= 0 && whole(r, j, from, last);
-		}
-		if (!any)
+		int s = r.line(from).stop;
+		int e = r.line(last).stop;
+		if (IntStream.rangeClosed(s, e).noneMatch(j -> numbers(r, j) != null && begins(r, j, from, last) >= 0 && whole(r, j, from, last)))
 		{
 			return;
 		}
 		int level = 0;
-		int peak = 0;
-		int over = -1;
+		Walk sum = new Walk();
 		for (int j = s; j <= e; j++)
 		{
 			int a = Math.max(from, r.firstLine(j));
@@ -391,8 +337,8 @@ final class Room
 			int first = begins(r, j, from, last);
 			// A bank visit in the middle of a stop: the stop's numbers are from before it and from both sides of it. They count from the
 			// visit on only when the plan says how full the pack is when it leaves that bank.
-			Line at = r.lines.get(from);
-			boolean bank = j == s && at.kind == Line.Kind.BANK && at.bank != null && !at.bank.box;
+			Line at = r.line(from);
+			boolean bank = j == s && at.isBank() && at.bank != null && !at.bank.box;
 			int left = bank ? at.bank.places : 0;
 			boolean mid = bank && !BankVisit.WAY.equals(at.bank.when) && !BankVisit.AFTER.equals(at.bank.when);
 			int[] n = first >= 0 && whole(r, j, from, last) && !(mid && left <= 0) ? numbers(r, j) : null;
@@ -404,12 +350,7 @@ final class Room
 			{
 				for (int k = a; k <= b; k++)
 				{
-					int top = level + w.high[k - from] - base;
-					peak = Math.max(peak, top);
-					if (capacity >= 0 && top > capacity && over < 0)
-					{
-						over = k;
-					}
+					sum.fill(level + w.high[k - from] - base, k, capacity);
 				}
 				// From a visit in the middle of the stop on: the walk says how high it goes here, the plan where it ends.
 				level += left > 0 && next != null ? next[0] - left - (w.saved[b - from] - was) : after - base;
@@ -428,12 +369,7 @@ final class Room
 				// The free places that a guide asks for are not in the plan's numbers: they are added where the walk has them.
 				ask = w.asks[k - from] < 0 ? ask : Math.max(ask, w.asks[k - from] - base);
 			}
-			int top = level + Math.max(Math.max(0, n[1] - in - (full - own)), ask);
-			peak = Math.max(peak, top);
-			if (capacity >= 0 && top > capacity && over < 0)
-			{
-				over = first;
-			}
+			sum.fill(level + Math.max(Math.max(0, n[1] - in - (full - own)), ask), first, capacity);
 			if (n.length > 2 && n[2] > 1 && w.rounds == 0)
 			{
 				w.rounds = n[2];
@@ -443,8 +379,8 @@ final class Room
 			// Without that, the walk's own count of what is left, but never more than the plan has at this stop at its fullest.
 			level += next != null ? next[0] - in - (w.saved[b - from] - was) : Math.min(after - base, Math.max(0, n[1] - in));
 		}
-		w.peak = Math.max(0, peak);
-		w.over = over;
+		w.peak = sum.peak;
+		w.over = sum.over;
 		w.plan = true;
 	}
 
@@ -474,14 +410,13 @@ final class Room
 	static Room of(Tracker t, Stock.Index x, Stock.Held h, int from, int end, int out, int in, Map<Integer, Integer> taking, List<Stock.Row> tools, List<Stock.Row> soon, boolean atBank, int bankStop, String near, int food, int flex)
 	{
 		Route r = t.route;
-		Walk w = count(t, x, h, from, end, -1, atBank ? taking : Collections.emptyMap());
-		Line here = from >= 0 && from < r.lines.size() ? r.lines.get(from) : null;
-		boolean trips = atBank && here != null && here.kind == Line.Kind.BANK && here.bank != null && here.bank.trips > 1;
-		int shortBy = 0;
-		int splitStop = 0;
-		String splitQuest = null;
-		List<String> second = new ArrayList<>();
-		if (h.free >= 0 && atBank && !trips)
+		Walk w = count(t, x, h, from, end, -1, atBank ? taking : Map.of());
+		Line here = from >= 0 && from < r.lines.size() ? r.line(from) : null;
+		Room m = new Room();
+		m.free = h.free;
+		m.atBank = atBank;
+		m.trips = atBank && here != null && here.isBank() && here.bank != null && here.bank.trips > 1;
+		if (h.free >= 0 && atBank && !m.trips)
 		{
 			// Food is left out: where the rest fits, the line about food says how much of it still does.
 			int after = h.free + out - in + flex;
@@ -499,30 +434,30 @@ final class Room
 			}
 			if (w.peak > after)
 			{
-				shortBy = w.peak - after;
+				m.shortBy = w.peak - after;
 				Walk again = count(t, x, h, from, end, Math.max(0, after), taking);
 				if (again.over > from)
 				{
 					int split = again.over;
 					for (int i = again.over; i > from; i--)
 					{
-						if (r.lines.get(i).kind == Line.Kind.TRAVEL)
+						if (r.line(i).isTravel())
 						{
 							split = i;
 							break;
 						}
 					}
 					// Only when that is another stop than this one: else there is nothing to come back from.
-					if (r.lines.get(split).stop != r.lines.get(Math.min(from, r.lines.size() - 1)).stop)
+					if (r.line(split).stop != r.line(Math.min(from, r.lines.size() - 1)).stop)
 					{
-						splitStop = r.file.stops.get(r.lines.get(split).stop).n;
-						Line over = r.lines.get(again.over);
-						splitQuest = over.kind == Line.Kind.PICKUP && over.item != null ? over.item : over.title;
+						m.splitStop = r.file.stops.get(r.line(split).stop).n;
+						Line over = r.line(again.over);
+						m.splitQuest = over.isPickup() && over.item != null ? over.item : over.title;
 						for (Stock.Row row : soon)
 						{
-							if (row.at >= split && second.size() < Needs.NAMED)
+							if (row.at >= split && m.second.size() < Needs.NAMED)
 							{
-								second.add(row.name);
+								m.second.add(row.name);
 							}
 						}
 					}
@@ -530,8 +465,23 @@ final class Room
 			}
 		}
 		// More than a pack of one thing at the stop the player is at: said there, where it is picked up.
-		String bulk = w.bulk >= 0 && here != null && r.lines.get(w.bulk).stop == here.stop ? r.lines.get(w.bulk).item : null;
-		return new Room(h.free, w, out, in, shortBy, splitStop, splitQuest, second, bankStop, near, food, atBank, trips, flex, bulk);
+		m.bulk = w.bulk >= 0 && here != null && r.line(w.bulk).stop == here.stop ? r.line(w.bulk).item : null;
+		m.bulkUnits = m.bulk == null ? 0 : w.bulkUnits;
+		m.peak = w.peak;
+		m.least = w.least;
+		m.quest = w.quest;
+		m.planned = w.plan;
+		m.rounds = m.trips ? 0 : w.rounds;
+		m.roundsStop = m.trips ? 0 : w.roundsStop;
+		m.out = out;
+		m.in = in;
+		m.bankStop = bankStop;
+		m.near = near;
+		m.food = food;
+		m.flex = flex;
+		// By the walk alone: the plan's numbers of a stop that goes in turns have the turns in them, and the walk is never too low.
+		m.once = m.trips && h.free >= 0 && w.bulk < 0 && m.after() + flex >= Math.max(w.own, w.plan ? 0 : w.peak);
+		return m;
 	}
 
 	private static String places(int n)
@@ -578,14 +528,19 @@ final class Room
 		if (!atBank && bulk != null)
 		{
 			return bulkUnits + " " + bulk + " are more than the inventory holds: take what fits and bring it to the bank in turns."
-				+ (bankStop > 0 ? " Next bank: stop " + bankStop + "." : near != null ? " Nearest bank: " + near + "." : "");
+				+ nextBank();
 		}
 		if (atBank || free < 0 || peak <= free + flex)
 		{
 			return null;
 		}
 		return "Room for " + (free + flex) + " more" + (flex > 0 ? " without the food" : "") + ", " + (least ? "at least " : "") + peak + " still to pick up" + (quest != null ? " in " + quest : "") + "."
-			+ (bankStop > 0 ? " Next bank: stop " + bankStop + "." : near != null ? " Nearest bank: " + near + "." : "");
+			+ nextBank();
+	}
+
+	private String nextBank()
+	{
+		return bankStop > 0 ? " Next bank: stop " + bankStop + "." : near != null ? " Nearest bank: " + near + "." : "";
 	}
 
 	/** At a bank visit that lists food: null while it fits; else how many pieces leave the places free that the steps fill. */

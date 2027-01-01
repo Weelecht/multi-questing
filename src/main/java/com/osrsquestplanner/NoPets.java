@@ -1,12 +1,8 @@
 package com.osrsquestplanner;
 
 import com.google.gson.Gson;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.Collection;
-import java.util.List;
+import java.io.*;
+import java.util.*;
 
 /** Where a quest refuses a pet, such as a cat: no-pets.json, made by runelite/scripts/plugin-guide.mjs. It is only said to a player who has one with them. */
 class NoPets
@@ -25,14 +21,14 @@ class NoPets
 		String words;
 	}
 
-	private List<Row> rows = java.util.Collections.emptyList();
-	private List<String> follows = java.util.Collections.emptyList();
+	private List<Row> rows = List.of();
+	private List<String> follows = List.of();
 
 	static NoPets read(Gson gson)
 	{
-		try (InputStream in = NoPets.class.getResourceAsStream(FILE))
+		try (Reader in = Resources.open(FILE))
 		{
-			return gson.fromJson(new InputStreamReader(in, StandardCharsets.UTF_8), NoPets.class);
+			return gson.fromJson(in, NoPets.class);
 		}
 		catch (IOException e)
 		{
@@ -50,14 +46,14 @@ class NoPets
 	String say(Tracker t, boolean behind, boolean pack)
 	{
 		int at = t.targetAt();
-		if ((!behind && !pack) || at >= t.route.lines.size() || t.route.lines.get(at).kind != Line.Kind.STEP)
+		if ((!behind && !pack) || at >= t.route.lines.size() || !t.route.line(at).isStep())
 		{
 			return null;
 		}
 		int end = Math.min(t.route.endOfRun(at), at + AHEAD);
 		for (int i = at; i < end; i++)
 		{
-			Line l = t.route.lines.get(i);
+			Line l = t.route.line(i);
 			for (Row r : rows)
 			{
 				if (l.step != null && l.quest != null && r.quest.equals(l.quest.name) && l.step.n >= r.from && l.step.n <= r.to && (behind || r.pack))

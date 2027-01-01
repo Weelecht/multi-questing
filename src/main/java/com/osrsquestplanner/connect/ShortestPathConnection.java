@@ -1,19 +1,10 @@
 package com.osrsquestplanner.connect;
 
 import java.awt.Color;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Queue;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import javax.inject.*;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
@@ -65,9 +56,9 @@ public class ShortestPathConnection extends Connection
 		{
 			this.id = id;
 			Object way = data.get("path");
-			path = way instanceof List ? ((List<?>) way).stream().filter(WorldPoint.class::isInstance).map(WorldPoint.class::cast).collect(Collectors.toList()) : Collections.emptyList();
-			squares = Boolean.TRUE.equals(data.get("reached")) ? path : Collections.emptyList();
-			transports = data.get("transports") instanceof List ? (List<?>) data.get("transports") : Collections.emptyList();
+			path = way instanceof List ? ((List<?>) way).stream().filter(WorldPoint.class::isInstance).map(WorldPoint.class::cast).collect(Collectors.toList()) : List.of();
+			squares = Boolean.TRUE.equals(data.get("reached")) ? path : List.of();
+			transports = data.get("transports") instanceof List ? (List<?>) data.get("transports") : List.of();
 			closest = data.get("closest") instanceof WorldPoint ? (WorldPoint) data.get("closest") : null;
 			cost = data.get("cost") instanceof Integer ? Math.max(0, (Integer) data.get("cost")) : 0;
 			reason = String.valueOf(data.get("reason"));
@@ -75,20 +66,13 @@ public class ShortestPathConnection extends Connection
 		}
 	}
 
+	@RequiredArgsConstructor
 	private static class Question
 	{
 		private final String id;
 		private final WorldPoint from;
 		private final WorldPoint to;
 		private final Set<String> off;
-
-		private Question(String id, WorldPoint from, WorldPoint to, Set<String> off)
-		{
-			this.id = id;
-			this.from = from;
-			this.to = to;
-			this.off = off;
-		}
 	}
 
 	private final Map<String, Queue<Walk>> answers = new HashMap<>();
@@ -100,16 +84,16 @@ public class ShortestPathConnection extends Connection
 	private int askedAt;
 	private boolean ours;
 	/** What the path on screen leaves out, what the questions under way leave out, and what we sent last. */
-	private Set<String> shown = Collections.emptySet();
-	private Set<String> asking = Collections.emptySet();
-	private Set<String> sent = Collections.emptySet();
+	private Set<String> shown = Set.of();
+	private Set<String> asking = Set.of();
+	private Set<String> sent = Set.of();
 	/** Until when a path on screen may still be worked out: until then our settings are not read. */
 	private int drawing;
 	private boolean spoiled;
 	/** How our path is to look, in Shortest Path's own words for its settings. Empty for the look that the player chose there. */
-	private Map<String, Object> look = Collections.emptyMap();
+	private Map<String, Object> look = Map.of();
 	/** The look that Shortest Path has from us now. */
-	private Map<String, Object> sentLook = Collections.emptyMap();
+	private Map<String, Object> sentLook = Map.of();
 	/** The path on screen is Quest Helper's own, for the quest that the plan is on: it looks like ours. */
 	private boolean theirs;
 	/** A message of our own is on its way. Everyone hears every message, and so do we. */
@@ -166,7 +150,7 @@ public class ShortestPathConnection extends Connection
 
 	private Map<String, Object> lookNow()
 	{
-		return ours || theirs ? look : Collections.emptyMap();
+		return ours || theirs ? look : Map.of();
 	}
 
 	@Override
@@ -274,8 +258,8 @@ public class ShortestPathConnection extends Connection
 			if (cleared)
 			{
 				// Somebody else, such as Quest Helper, took the path away, and with it all that we had asked of the settings. Said again when due.
-				sent = Collections.emptySet();
-				sentLook = Collections.emptyMap();
+				sent = Set.of();
+				sentLook = Map.of();
 			}
 			// While our own path is on screen, the plan leads. Quest Helper may still have a quest open that the plan has left, and set
 			// to draw its own way it puts that over ours, or takes ours away when it closes. Then ours is drawn again: see spoiled().
@@ -338,7 +322,7 @@ public class ShortestPathConnection extends Connection
 		waiting.clear();
 		flying.clear();
 		answers.clear();
-		shown = Collections.emptySet();
+		shown = Set.of();
 		theirs = false;
 		settings(shown);
 	}
@@ -380,9 +364,9 @@ public class ShortestPathConnection extends Connection
 		}
 		ours = false;
 		foreign = false;
-		shown = Collections.emptySet();
+		shown = Set.of();
 		sent = shown;
-		sentLook = Collections.emptyMap();
+		sentLook = Map.of();
 		send("clear", new HashMap<>());
 		return true;
 	}

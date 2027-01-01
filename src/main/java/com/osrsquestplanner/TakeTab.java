@@ -1,18 +1,11 @@
 package com.osrsquestplanner;
 
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
-import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
-import javax.inject.Inject;
-import javax.inject.Singleton;
-import net.runelite.api.Client;
-import net.runelite.api.Item;
-import net.runelite.api.ItemContainer;
-import net.runelite.api.events.GameTick;
-import net.runelite.api.events.WidgetClosed;
-import net.runelite.api.events.WidgetLoaded;
+import java.util.*;
+import java.util.function.*;
+import javax.inject.*;
+import lombok.RequiredArgsConstructor;
+import net.runelite.api.*;
+import net.runelite.api.events.*;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.SpriteID;
@@ -20,13 +13,10 @@ import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
-import net.runelite.client.eventbus.EventBus;
-import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.plugins.Plugin;
-import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.eventbus.*;
+import net.runelite.client.plugins.*;
 import net.runelite.client.plugins.bank.BankSearch;
-import net.runelite.client.plugins.banktags.BankTagsService;
-import net.runelite.client.plugins.banktags.TagManager;
+import net.runelite.client.plugins.banktags.*;
 
 /**
  * The open bank with only what is still to take out: a tag of RuneLite's own Bank Tags plugin, made on the fly and kept in memory. It is
@@ -34,6 +24,7 @@ import net.runelite.client.plugins.banktags.TagManager;
  * with it switched off, there is no such view and the marks and the list beside the bank go on as before.
  */
 @Singleton
+@RequiredArgsConstructor
 final class TakeTab
 {
 	/** Shown as the title of the bank. Bank Tags allows no colon in a tag of the player, so none of theirs can have this name or begin with it. */
@@ -70,7 +61,7 @@ final class TakeTab
 	/** The bank was just opened, and whether to open the tag by itself is still to decide. That happens once. */
 	private boolean opening;
 	/** What the tag shows: the numbers of the things that lie in the bank and are still to take. */
-	private Set<Integer> ids = Collections.emptySet();
+	private Set<Integer> ids = Set.of();
 	/** The tab of the bank that the player looked at before ours, to go back to it. 0 is the whole bank. */
 	private int before;
 
@@ -80,18 +71,6 @@ final class TakeTab
 		// While the player does something else, such as a quest opened by hand, the bank stays as it is. The button is there all the same.
 		this(client, clientThread, bus, plugins, search, list, plugin::tracker, () -> config.takeTab() && plugin.follows());
 		this.stock = holdings::stock;
-	}
-
-	TakeTab(Client client, ClientThread clientThread, EventBus bus, PluginManager plugins, BankSearch search, BankList list, Supplier<Tracker> tracker, BooleanSupplier byItself)
-	{
-		this.client = client;
-		this.clientThread = clientThread;
-		this.bus = bus;
-		this.plugins = plugins;
-		this.search = search;
-		this.list = list;
-		this.tracker = tracker;
-		this.byItself = byItself;
 	}
 
 	void start()
@@ -123,7 +102,7 @@ final class TakeTab
 			}
 			started = false;
 			opening = false;
-			ids = Collections.emptySet();
+			ids = Set.of();
 		});
 	}
 
@@ -141,8 +120,7 @@ final class TakeTab
 
 	private boolean bankOpen()
 	{
-		Widget w = client.getWidget(InterfaceID.Bankmain.UNIVERSE);
-		return w != null && !w.isHidden();
+		return Windows.open(client, InterfaceID.Bankmain.UNIVERSE) != null;
 	}
 
 	/** Asked by Bank Tags for each thing in the bank, with the number it has there: a placeholder has another one than the item, and is never in. */
@@ -170,7 +148,7 @@ final class TakeTab
 		}
 		opening = false;
 		before = 0;
-		ids = Collections.emptySet();
+		ids = Set.of();
 		if (there() && open())
 		{
 			// Bank Tags remembers the last tab and opens it again the next time. That must not be ours: it may have nothing to show then.
@@ -204,7 +182,7 @@ final class TakeTab
 		if (!there())
 		{
 			opening = false;
-			ids = Collections.emptySet();
+			ids = Set.of();
 			return;
 		}
 		if (client.getItemContainer(InventoryID.BANK) == null)

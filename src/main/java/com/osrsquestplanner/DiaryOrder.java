@@ -1,16 +1,8 @@
 package com.osrsquestplanner;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonParseException;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import com.google.gson.*;
+import java.io.*;
+import java.util.*;
 import java.util.function.Predicate;
 import lombok.extern.slf4j.Slf4j;
 
@@ -103,11 +95,11 @@ final class DiaryOrder
 	/** The list inside the plugin. Without it nothing is known, and every task of a diary stays ours. */
 	static DiaryOrder load(Gson gson)
 	{
-		try (InputStream in = DiaryOrder.class.getResourceAsStream(FILE))
+		try (Reader in = Resources.open(FILE))
 		{
 			if (in != null)
 			{
-				return read(gson, new InputStreamReader(in, StandardCharsets.UTF_8));
+				return read(gson, in);
 			}
 			log.warn("{} is missing from the plugin: the tasks of a diary keep our own marks", FILE);
 		}
@@ -127,7 +119,7 @@ final class DiaryOrder
 	/** The tasks of a diary in Quest Helper's order; empty for a name that is not in the list. */
 	List<String> tasks(String tier)
 	{
-		return tiers.getOrDefault(tier, Collections.emptyList());
+		return tiers.getOrDefault(tier, List.of());
 	}
 
 	/**

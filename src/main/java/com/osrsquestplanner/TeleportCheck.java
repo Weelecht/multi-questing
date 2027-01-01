@@ -1,21 +1,14 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Whether the player can do a row of teleports one after the other with what the game shows, and what is still to take out of the bank for them.
  * The teleports share one inventory: a rune or a charge that the first one uses is gone for the second. Only what is seen counts; what cannot be
  * checked is never called ready. No game here: Kit has what was read, so this is tested with made-up kits.
  */
+@RequiredArgsConstructor
 final class TeleportCheck
 {
 	/** The best comes first: that is also the order in which one way is preferred to another. */
@@ -45,6 +38,7 @@ final class TeleportCheck
 	static final int SPELLBOOK = 4070;
 
 	/** One teleport to do. */
+	@RequiredArgsConstructor
 	static final class Use
 	{
 		final String name;
@@ -56,15 +50,6 @@ final class TeleportCheck
 		/** The staff is not needed: Staff.free. */
 		final boolean free;
 
-		private Use(String name, List<Teleports.Way> ways, boolean now, boolean staff, boolean free)
-		{
-			this.name = name;
-			this.ways = ways;
-			this.now = now;
-			this.staff = staff;
-			this.free = free;
-		}
-
 		static Use of(String name, List<Teleports.Way> ways, boolean now)
 		{
 			return new Use(name, ways, now, false, false);
@@ -73,10 +58,11 @@ final class TeleportCheck
 		/** free: fairy rings work without a staff for this player. */
 		static Use staff(String name, boolean free)
 		{
-			return new Use(name, Collections.emptyList(), true, true, free);
+			return new Use(name, List.of(), true, true, free);
 		}
 	}
 
+	@RequiredArgsConstructor
 	static final class Result
 	{
 		final Use use;
@@ -87,15 +73,6 @@ final class TeleportCheck
 		final Teleports.Way way;
 		/** What to take out of the bank for it: item and amount. */
 		final Map<Integer, Integer> takes;
-
-		Result(Use use, State state, String word, Teleports.Way way, Map<Integer, Integer> takes)
-		{
-			this.use = use;
-			this.state = state;
-			this.word = word;
-			this.way = way;
-			this.takes = takes;
-		}
 	}
 
 	/** What is left as the teleports are done one by one. */
@@ -130,6 +107,7 @@ final class TeleportCheck
 		}
 	}
 
+	@RequiredArgsConstructor
 	private static final class Plan
 	{
 		final Teleports.Way way;
@@ -148,12 +126,6 @@ final class TeleportCheck
 		/** The charges that the game says are left before this teleport, or -1. */
 		int left = -1;
 
-		Plan(Teleports.Way way, Have after)
-		{
-			this.way = way;
-			this.after = after;
-		}
-
 		int taken()
 		{
 			return takes.values().stream().mapToInt(Integer::intValue).sum();
@@ -165,19 +137,13 @@ final class TeleportCheck
 	/** How often the teleports still to come ask for the same items: an amulet with enough charges for all of them is the one to take. */
 	private final Map<String, Integer> later = new HashMap<>();
 
-	private TeleportCheck(Teleports data, Kit kit)
-	{
-		this.data = data;
-		this.kit = kit;
-	}
-
 	/** The teleports in the order in which they are done. One result for each. */
 	static List<Result> check(Teleports data, Kit kit, List<Use> uses)
 	{
 		TeleportCheck c = new TeleportCheck(data, kit);
 		Map<Integer, Integer> bag = new HashMap<>(kit.bag);
 		kit.pouch.forEach((id, n) -> bag.merge(id, n, Bag::plus));
-		Have have = new Have(bag, kit.worn, kit.bank, Collections.emptyMap(), Collections.emptySet());
+		Have have = new Have(bag, kit.worn, kit.bank, Map.of(), Set.of());
 		for (Use u : uses)
 		{
 			c.count(u, 1);
@@ -262,20 +228,20 @@ final class TeleportCheck
 	{
 		if (u.free || any(have.worn, Staff.IDS))
 		{
-			return new Result(u, State.READY, "ready", null, Collections.emptyMap());
+			return new Result(u, State.READY, "ready", null, Map.of());
 		}
 		if (any(have.bag, Staff.IDS))
 		{
-			return new Result(u, State.WIELD, "wield staff", null, Collections.emptyMap());
+			return new Result(u, State.WIELD, "wield staff", null, Map.of());
 		}
 		if (have.bank == null)
 		{
-			return new Result(u, State.UNSEEN, "bank not seen", null, Collections.emptyMap());
+			return new Result(u, State.UNSEEN, "bank not seen", null, Map.of());
 		}
 		int id = first(have.bank, Staff.IDS);
 		if (id < 0)
 		{
-			return new Result(u, State.MISSING, "no staff", null, Collections.emptyMap());
+			return new Result(u, State.MISSING, "no staff", null, Map.of());
 		}
 		have.out(id, 1);
 		return new Result(u, State.BANK, "staff in bank", null, Collections.singletonMap(id, 1));
@@ -402,7 +368,7 @@ final class TeleportCheck
 		{
 			return locked;
 		}
-		for (Map.Entry<String, Integer> s : w.skills.entrySet())
+		for (var s : w.skills.entrySet())
 		{
 			if (kit.level.applyAsInt(s.getKey()) < s.getValue())
 			{

@@ -1,23 +1,19 @@
 package com.osrsquestplanner;
 
 import com.osrsquestplanner.connect.ShortestPathConnection;
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
+import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.util.Collection;
-import java.util.Set;
+import java.util.*;
 import javax.inject.Inject;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
-import net.runelite.api.coords.LocalPoint;
-import net.runelite.api.coords.WorldPoint;
-import net.runelite.client.ui.overlay.worldmap.WorldMapPoint;
-import net.runelite.client.ui.overlay.worldmap.WorldMapPointManager;
+import net.runelite.api.coords.*;
+import net.runelite.client.ui.overlay.worldmap.*;
 
 /** The way to the current step: a path from the Shortest Path plugin if it is there, else the game's arrow, and a mark on the world map. */
 @Slf4j
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 class WayFinder
 {
 	private final Client client;
@@ -33,15 +29,6 @@ class WayFinder
 	/** Where the path on screen goes, or null. */
 	private Spot drawn;
 	private String why = "";
-
-	@Inject
-	WayFinder(Client client, ShortestPathConnection shortestPath, WorldMapPointManager worldMap, PlannerRouteConfig config)
-	{
-		this.client = client;
-		this.shortestPath = shortestPath;
-		this.worldMap = worldMap;
-		this.config = config;
-	}
 
 	/** @return whether there was a path of ours */
 	boolean clear()
@@ -80,7 +67,7 @@ class WayFinder
 		{
 			return;
 		}
-		WorldPoint target = new WorldPoint(spot.x, spot.y, spot.plane);
+		WorldPoint target = spot.world();
 		if (config.worldMap())
 		{
 			mark = WorldMapPoint.builder().worldPoint(target).image(dot(spot.exact ? config.exactColour() : config.aboutColour(), spot.exact)).snapToEdge(true).jumpOnClick(true)
@@ -121,7 +108,7 @@ class WayFinder
 		{
 			waiting = null;
 			drawn = spot;
-			shortestPath.path(new WorldPoint(spot.x, spot.y, spot.plane), Cooldown.settings(without));
+			shortestPath.path(spot.world(), Cooldown.settings(without));
 			tell(spot, "path asked from Shortest Path" + why);
 		}
 	}

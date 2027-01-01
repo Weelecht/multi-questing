@@ -1,10 +1,7 @@
 package com.osrsquestplanner;
 
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.Rectangle;
-import java.util.stream.IntStream;
+import com.google.common.primitives.Ints;
+import java.awt.*;
 import javax.inject.Inject;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.WidgetItem;
@@ -43,13 +40,7 @@ class ItemsOverlay extends WidgetItemOverlay
 		{
 			return;
 		}
-		Rectangle r = item.getCanvasBounds();
-		Color c = config.exactColour();
-		g.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 40));
-		g.fillRect(r.x, r.y, r.width, r.height);
-		g.setColor(c);
-		g.setStroke(new BasicStroke(1));
-		g.drawRect(r.x, r.y, r.width - 1, r.height - 1);
+		ItemMark.frame(g, item.getCanvasBounds(), config.exactColour(), 40);
 	}
 
 	/** The thing that is to be made right now, or null. Not while it waits in the bank. */
@@ -61,6 +52,6 @@ class ItemsOverlay extends WidgetItemOverlay
 
 	static boolean uses(Guide.Step step, int itemId)
 	{
-		return step.items.stream().anyMatch(i -> IntStream.of(i.ids).anyMatch(id -> id == itemId));
+		return step.items.stream().anyMatch(i -> Ints.contains(i.ids, itemId));
 	}
 }

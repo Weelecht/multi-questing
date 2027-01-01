@@ -1,23 +1,17 @@
 package com.osrsquestplanner;
 
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.*;
+import lombok.RequiredArgsConstructor;
 
 /** The bank as one line of text, for the settings that RuneLite keeps for each account. No RuneLite in here. */
+@RequiredArgsConstructor
 class BankMemory
 {
 	private static final String VERSION = "1";
 
 	final Map<Integer, Integer> items;
 	final Instant at;
-
-	private BankMemory(Map<Integer, Integer> items, Instant at)
-	{
-		this.items = items;
-		this.at = at;
-	}
 
 	/** Whose it is, as a short check number only. */
 	private static String mark(String owner)

@@ -1,61 +1,43 @@
 package com.osrsquestplanner;
 
-import java.awt.Dimension;
-import java.awt.Graphics2D;
-import java.awt.Rectangle;
-import java.awt.RenderingHints;
-import java.awt.Shape;
-import java.awt.Stroke;
+import java.awt.*;
 import java.awt.event.MouseEvent;
-import java.awt.geom.Area;
-import java.awt.geom.Path2D;
-import java.util.ArrayList;
+import java.awt.geom.*;
+import java.util.*;
 import java.util.List;
-import java.util.TreeMap;
 import javax.inject.Inject;
-import net.runelite.api.Client;
+import lombok.RequiredArgsConstructor;
+import net.runelite.api.*;
 import net.runelite.api.Point;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
-import net.runelite.api.worldmap.WorldMap;
+import net.runelite.api.worldmap.*;
 import net.runelite.api.worldmap.WorldMapData;
 import net.runelite.client.callback.ClientThread;
-import net.runelite.client.input.MouseAdapter;
-import net.runelite.client.input.MouseListener;
-import net.runelite.client.ui.overlay.Overlay;
-import net.runelite.client.ui.overlay.OverlayLayer;
-import net.runelite.client.ui.overlay.OverlayPosition;
-import net.runelite.client.ui.overlay.tooltip.Tooltip;
-import net.runelite.client.ui.overlay.tooltip.TooltipManager;
+import net.runelite.client.input.*;
+import net.runelite.client.ui.overlay.*;
+import net.runelite.client.ui.overlay.tooltip.*;
 
 /** The next steps on the game's big map: numbered signs and the walks between them, like the web page's map. Point at a sign to read what it is, click it to move the map there. */
-class WorldMapSteps extends Overlay
+class WorldMapSteps extends Drawing
 {
 	/** Signs stay this far inside the edge of the map. */
 	private static final int EDGE = 14;
 	/** A sign that was drawn longer ago than this is not on screen any more: the map was closed. */
 	private static final long FRESH = 200_000_000L;
 
-	private final Client client;
-	private final PlannerRoutePlugin plugin;
-	private final PlannerRouteConfig config;
 	private final ClientThread clientThread;
 	private final TooltipManager tooltips;
 	/** The sign under the mouse, or null. */
 	private volatile Target target;
 
+	@RequiredArgsConstructor
 	private static class Target
 	{
 		private final Rectangle on;
 		private final WorldPoint to;
 		private final long drawn = System.nanoTime();
-
-		private Target(Rectangle on, WorldPoint to)
-		{
-			this.on = on;
-			this.to = to;
-		}
 	}
 
 	/** Moves only the map on screen, as the game's own search does. Every other click goes on to the game. */
@@ -125,14 +107,9 @@ class WorldMapSteps extends Overlay
 	@Inject
 	WorldMapSteps(Client client, PlannerRoutePlugin plugin, PlannerRouteConfig config, ClientThread clientThread, TooltipManager tooltips)
 	{
-		super(plugin);
-		this.client = client;
-		this.plugin = plugin;
-		this.config = config;
+		super(client, plugin, config, OverlayLayer.MANUAL);
 		this.clientThread = clientThread;
 		this.tooltips = tooltips;
-		setPosition(OverlayPosition.DYNAMIC);
-		setLayer(OverlayLayer.MANUAL);
 		drawAfterInterface(InterfaceID.WORLDMAP);
 	}
 
@@ -191,8 +168,8 @@ class WorldMapSteps extends Overlay
 		Area out = new Area(on);
 		for (int id : new int[]{InterfaceID.Worldmap.OVERVIEW_CONTAINER, InterfaceID.Worldmap.MAPLIST_BOX_GRAPHIC0})
 		{
-			Widget w = client.getWidget(id);
-			if (w != null && !w.isHidden() && w.getBounds() != null)
+			Widget w = Windows.open(client, id);
+			if (w != null && w.getBounds() != null)
 			{
 				out.subtract(new Area(w.getBounds()));
 			}

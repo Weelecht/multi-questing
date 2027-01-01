@@ -1,9 +1,7 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Objects;
+import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * One visit to a bank as the planner put it into the route: where, when during the stop, what to take out and what to put away.
@@ -28,9 +26,9 @@ final class BankVisit
 		/** The number of the stop that uses it first, as the route shows it, or 0 when the plan does not say. */
 		int stop;
 		/** The quest it is for there, or null. */
-		String quest;
+		String quest = "";
 		/** What it is made into there, or null. */
-		String make;
+		String make = "";
 		/** It is for a teleport on the way to that stop. Whether a teleport is ready is said by TeleportItems, which knows runes and charges. */
 		boolean teleport;
 		/** The last stop before the next bank visit that is known to use it, or 0: then only the first one, or the whole stretch (whole). */
@@ -53,7 +51,7 @@ final class BankVisit
 		/** "for Ratcatchers, stop 9": what it is for, in a few words, or an empty text. */
 		String why()
 		{
-			String what = teleport ? "teleport" : make != null && !make.isEmpty() ? "to make " + make : food ? "food" + (quest == null || quest.isEmpty() ? "" : " for " + quest) : quest != null && !quest.isEmpty() ? "for " + quest : "";
+			String what = teleport ? "teleport" : !make.isEmpty() ? "to make " + make : food ? "food" + (quest.isEmpty() ? "" : " for " + quest) : !quest.isEmpty() ? "for " + quest : "";
 			String where = stop > 0 ? "stop " + stop : "";
 			return what.isEmpty() ? where : where.isEmpty() ? what : what + ", " + where;
 		}
@@ -101,41 +99,37 @@ final class BankVisit
 	/** As RouteFile does for the rest of a route: nothing is null, texts are clean, lists are not endless. */
 	static List<BankVisit> clean(List<BankVisit> list)
 	{
-		List<BankVisit> out = new ArrayList<>(list == null ? Collections.<BankVisit>emptyList() : list);
-		out.removeIf(b -> b == null || b.name == null || b.name.trim().isEmpty());
+		List<BankVisit> out = RouteFile.all(list);
+		out.removeIf(b -> b.name == null || b.name.trim().isEmpty());
 		for (BankVisit b : out)
 		{
 			b.name = RouteFile.clean(b.name);
 			b.when = b.when == null ? WAY : RouteFile.clean(b.when);
-			b.after = b.after == null ? null : RouteFile.clean(b.after);
-			b.by = b.by == null || b.by.trim().isEmpty() ? null : RouteFile.clean(b.by);
-			b.back = b.back == null || b.back.trim().isEmpty() ? null : RouteFile.clean(b.back);
-			b.note = b.note == null || b.note.trim().isEmpty() ? null : RouteFile.clean(b.note);
+			b.after = RouteFile.maybe(b.after);
+			b.by = RouteFile.filled(b.by);
+			b.back = RouteFile.filled(b.back);
+			b.note = RouteFile.filled(b.note);
 			b.trips = Math.max(0, b.trips);
 			b.places = b.box || b.places < 0 || b.places > 10_000 ? 0 : b.places;
 			b.take = items(b.box ? null : b.take);
 			b.put = items(b.put);
 			b.keep = items(b.box ? null : b.keep);
-			b.rounds = new ArrayList<>(b.rounds == null ? Collections.<Round>emptyList() : b.rounds);
-			b.rounds.removeIf(r -> r == null || r.item == null || r.item.trim().isEmpty());
+			b.rounds = RouteFile.all(b.rounds);
+			b.rounds.removeIf(r -> r.item == null || r.item.trim().isEmpty());
 			for (Round r : b.rounds)
 			{
 				r.item = RouteFile.clean(r.item);
 				r.quantity = Math.max(1, r.quantity);
 				r.each = Math.max(0, r.each);
 			}
-			if (b.rounds.size() > MOST_ITEMS)
-			{
-				b.rounds = new ArrayList<>(b.rounds.subList(0, MOST_ITEMS));
-			}
+			b.rounds = most(b.rounds);
 		}
 		return out;
 	}
 
 	static List<Item> items(List<Item> list)
 	{
-		List<Item> out = new ArrayList<>(list == null ? Collections.<Item>emptyList() : list);
-		out.removeIf(Objects::isNull);
+		List<Item> out = RouteFile.all(list);
 		out.removeIf(i -> i.item == null || i.item.trim().isEmpty());
 		for (Item i : out)
 		{
@@ -144,9 +138,14 @@ final class BankVisit
 			i.stop = Math.max(0, i.stop);
 			i.until = Math.max(0, i.until);
 			i.keep = Math.max(0, i.keep);
-			i.quest = i.quest == null ? null : RouteFile.clean(i.quest);
-			i.make = i.make == null ? null : RouteFile.clean(i.make);
+			i.quest = RouteFile.clean(i.quest);
+			i.make = RouteFile.clean(i.make);
 		}
-		return out.size() > MOST_ITEMS ? new ArrayList<>(out.subList(0, MOST_ITEMS)) : out;
+		return most(out);
+	}
+
+	private static <T> List<T> most(List<T> list)
+	{
+		return list.stream().limit(MOST_ITEMS).collect(Collectors.toList());
 	}
 }

@@ -1,19 +1,15 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
+import com.google.common.primitives.Ints;
+import java.util.*;
+import java.util.stream.*;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Who to kill for a thing that a monster drops, and what of it lies on the floor already. Only who gives the item, never how to fight.
  * Worked out once a game tick, for the thing that is to get right now. No RuneLite in here.
  */
+@RequiredArgsConstructor
 final class Hunt
 {
 	/** The nearest few get a mark, not a whole field of them. */
@@ -26,9 +22,9 @@ final class Hunt
 	static final int OTHERS = 2;
 	/** This many kinds are named in the box. */
 	static final int MOST_KINDS = 3;
-	private static final int[] NONE = {};
 
 	/** A kind of monster that drops the item. */
+	@RequiredArgsConstructor
 	static final class Prey
 	{
 		/** As the game shows it: "Monkey" for the wiki's "Monkey (monster)". */
@@ -39,14 +35,6 @@ final class Hunt
 		final int[] levels;
 		/** The plugin's own data says that this is a monster. False for a name it only read in the route. */
 		final boolean sure;
-
-		Prey(String name, int[] npcs, int[] levels, boolean sure)
-		{
-			this.name = name == null ? "" : name;
-			this.npcs = npcs == null ? NONE : npcs;
-			this.levels = levels == null ? NONE : levels;
-			this.sure = sure;
-		}
 
 		/** Whether one of this level drops the item, as far as the data says. A level of 0 is unknown. */
 		boolean fits(int level)
@@ -62,6 +50,7 @@ final class Hunt
 	}
 
 	/** One monster around the player. */
+	@RequiredArgsConstructor
 	static final class Beast
 	{
 		/** The game's own object for it. */
@@ -74,30 +63,15 @@ final class Hunt
 		final boolean dead;
 		/** Somebody else fights it: an ironman gets nothing from it. */
 		final boolean taken;
-
-		Beast(Object npc, Prey kind, int level, int distance, boolean dead, boolean taken)
-		{
-			this.npc = npc;
-			this.kind = kind;
-			this.level = level;
-			this.distance = distance;
-			this.dead = dead;
-			this.taken = taken;
-		}
 	}
 
 	/** One heap of the item on the floor the player is on. */
+	@RequiredArgsConstructor
 	static final class Lying
 	{
 		final int quantity;
 		/** As TileItem.getOwnership says it. */
 		final int ownership;
-
-		Lying(int quantity, int ownership)
-		{
-			this.quantity = quantity;
-			this.ownership = ownership;
-		}
 
 		/** The player's own, or nobody's, as something that lies there by itself. */
 		boolean free()
@@ -126,21 +100,6 @@ final class Hunt
 	final boolean danger;
 	/** For the red part of the box: who they are and their level. Filled only when it is dangerous. */
 	final List<Guide.Foe> foes;
-
-	private Hunt(Line get, List<Beast> marked, int lying, int have, int need, String text, String note, String warn, boolean danger, List<Guide.Foe> foes)
-	{
-		this.get = get;
-		this.marked = Collections.unmodifiableList(marked);
-		this.lying = lying;
-		this.thin = lying > 0;
-		this.have = have;
-		this.need = need;
-		this.text = text;
-		this.note = note;
-		this.warn = warn;
-		this.danger = danger;
-		this.foes = Collections.unmodifiableList(foes);
-	}
 
 	/**
 	 * get: the thing to get, with those who drop it. around: every such monster in sight. floor: the heaps of the item on the player's floor.
@@ -197,7 +156,7 @@ final class Hunt
 		});
 		String note = danger ? "Above your combat level of " + own + "." : said.isEmpty() ? null : String.join("; ", said) + ".";
 		String warn = lying > 0 && room == 0 && !(stacks && carried > 0) ? "Your inventory is full: make room to pick it up." : null;
-		return new Hunt(get, marked, lying, have, need, text, note, warn, danger, danger ? foes : Collections.emptyList());
+		return new Hunt(get, marked, lying, lying > 0, have, need, text, note, warn, danger, danger ? foes : List.of());
 	}
 
 	/** The lowest level of this kind that drops the item: from the data, or else from those in sight. 0 when nobody knows. */
@@ -264,6 +223,6 @@ final class Hunt
 
 	private static boolean has(int[] ids, int id)
 	{
-		return IntStream.of(ids).anyMatch(i -> i == id);
+		return Ints.contains(ids, id);
 	}
 }

@@ -1,18 +1,9 @@
 package com.osrsquestplanner;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import com.google.gson.*;
+import java.util.*;
+import javax.inject.*;
+import lombok.RequiredArgsConstructor;
 
 /** Where the banks are: banks.json beside guide.json, made by runelite/scripts/plugin-teleports.mjs from the wiki's list. Only real banks, no deposit boxes. */
 @Singleton
@@ -23,6 +14,7 @@ final class Banks
 	/** Farther than this is no bank to send anyone to. */
 	static final int FAR = 400;
 
+	@RequiredArgsConstructor
 	static final class Bank
 	{
 		final String name;
@@ -31,14 +23,6 @@ final class Banks
 		/** On the surface map, where the route keeps what lies below ground. */
 		final int x;
 		final int y;
-
-		Bank(String name, Spot at, int x, int y)
-		{
-			this.name = name;
-			this.at = at;
-			this.x = x;
-			this.y = y;
-		}
 
 		int distance(Spot s)
 		{
@@ -56,7 +40,7 @@ final class Banks
 
 	Banks(List<Bank> banks)
 	{
-		this.banks = Collections.unmodifiableList(new ArrayList<>(banks));
+		this.banks = List.copyOf(banks);
 	}
 
 	static Banks load(Gson gson)
@@ -67,25 +51,18 @@ final class Banks
 	private static List<Bank> read(Gson gson)
 	{
 		List<Bank> out = new ArrayList<>();
-		try (InputStream in = Banks.class.getResourceAsStream(FILE))
+		try
 		{
-			if (in == null)
+			JsonObject file = Resources.json(gson, FILE, FORMAT);
+			if (file == null || !file.has("banks"))
 			{
 				return out;
 			}
-			try (Reader r = new InputStreamReader(in, StandardCharsets.UTF_8))
+			for (JsonElement e : file.getAsJsonArray("banks"))
 			{
-				JsonObject file = gson.fromJson(r, JsonObject.class);
-				if (file == null || !file.has("format") || !FORMAT.equals(file.get("format").getAsString()) || !file.has("banks"))
-				{
-					return out;
-				}
-				for (JsonElement e : file.getAsJsonArray("banks"))
-				{
-					JsonArray b = e.getAsJsonArray();
-					Spot at = new Spot(b.get(1).getAsInt(), b.get(2).getAsInt(), b.get(3).getAsInt());
-					out.add(new Bank(b.get(0).getAsString(), at, b.size() > 5 ? b.get(4).getAsInt() : at.x, b.size() > 5 ? b.get(5).getAsInt() : at.y));
-				}
+				JsonArray b = e.getAsJsonArray();
+				Spot at = new Spot(b.get(1).getAsInt(), b.get(2).getAsInt(), b.get(3).getAsInt());
+				out.add(new Bank(b.get(0).getAsString(), at, b.size() > 5 ? b.get(4).getAsInt() : at.x, b.size() > 5 ? b.get(5).getAsInt() : at.y));
 			}
 		}
 		catch (Exception e)

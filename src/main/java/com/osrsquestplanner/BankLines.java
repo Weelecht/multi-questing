@@ -1,18 +1,14 @@
 package com.osrsquestplanner;
 
+import static com.osrsquestplanner.Colours.*;
+
 import java.awt.Color;
 import java.util.List;
-import net.runelite.client.ui.overlay.components.LineComponent;
 import net.runelite.client.ui.overlay.components.PanelComponent;
 
 /** The sentences of Needs as lines of the box, in the colours of the box: what to take before leaving, what is not with the player. */
 final class BankLines
 {
-	private static final Color TAKE = new Color(240, 220, 100);
-	private static final Color LATE = new Color(255, 150, 40);
-	private static final Color MISSING = new Color(255, 110, 100);
-	private static final Color QUIET = new Color(180, 180, 180);
-
 	private BankLines()
 	{
 	}
@@ -21,7 +17,7 @@ final class BankLines
 	{
 		for (Needs.Say s : says)
 		{
-			to.getChildren().add(LineComponent.builder().left(s.text).leftColor(colour(s.tone)).build());
+			Row.add(to, s.text, colour(s.tone));
 		}
 	}
 
@@ -37,7 +33,7 @@ final class BankLines
 	/** Whether the list of a bank visit names the staff as something to take out: then the reminder for it would say the same a second time. */
 	static boolean listsStaff(Shown s)
 	{
-		return s.line.kind == Line.Kind.BANK && s.ahead.toTake(true).stream().anyMatch(r -> Needs.overlap(r.ids, Staff.IDS));
+		return s.line.isBank() && s.ahead.toTake(true).stream().anyMatch(r -> Needs.overlap(r.ids, Staff.IDS));
 	}
 
 	static Color colour(Needs.Tone t)
@@ -45,11 +41,11 @@ final class BankLines
 		switch (t)
 		{
 			case TAKE:
-				return TAKE;
+				return BANK;
 			case LATE:
 				return LATE;
 			case MISSING:
-				return MISSING;
+				return BAD;
 			default:
 				return QUIET;
 		}

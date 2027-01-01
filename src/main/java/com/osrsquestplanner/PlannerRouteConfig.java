@@ -1,13 +1,8 @@
 package com.osrsquestplanner;
 
 import java.awt.Color;
-import net.runelite.client.config.Alpha;
-import net.runelite.client.config.Config;
-import net.runelite.client.config.ConfigGroup;
-import net.runelite.client.config.ConfigItem;
-import net.runelite.client.config.ConfigSection;
-import net.runelite.client.config.Keybind;
-import net.runelite.client.config.Range;
+import lombok.RequiredArgsConstructor;
+import net.runelite.client.config.*;
 
 @ConfigGroup(PlannerRouteConfig.GROUP)
 public interface PlannerRouteConfig extends Config
@@ -15,6 +10,7 @@ public interface PlannerRouteConfig extends Config
 	String GROUP = "plannerroute";
 
 	/** AUTO keeps its name: it is what RuneLite saved for everybody who had the plugin before Quest Helper became the guide. */
+	@RequiredArgsConstructor
 	enum Guiding
 	{
 		AUTO("Quest Helper", Conductor.Guiding.HELPER),
@@ -22,12 +18,6 @@ public interface PlannerRouteConfig extends Config
 
 		private final String words;
 		final Conductor.Guiding rule;
-
-		Guiding(String words, Conductor.Guiding rule)
-		{
-			this.words = words;
-			this.rule = rule;
-		}
 
 		@Override
 		public String toString()
@@ -144,7 +134,7 @@ public interface PlannerRouteConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "flashSwitch", name = "Flash Switch and Stuck", description = "Let the button pulse slowly while Quest Helper is not on the quest of the route (Switch), or when the plan is probably not where you are (Stuck?). Never during a fight", position = 4, section = others)
+	@ConfigItem(keyName = "flashSwitch", name = "Flash Switch and Stuck", description = "Let the button pulse slowly while Quest Helper is not on the quest of the route (Switch), or when the plan is probably not where you are (Stuck). Never during a fight", position = 4, section = others)
 	default boolean flashSwitch()
 	{
 		return true;

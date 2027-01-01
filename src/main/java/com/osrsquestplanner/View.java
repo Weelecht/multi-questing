@@ -1,7 +1,6 @@
 package com.osrsquestplanner;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 /** A picture of the route at one moment, for the side panel: that runs on another thread than the game. */
 class View
@@ -19,8 +18,8 @@ class View
 	/** For the lines of achievement diaries: what the game says, done or open; null for other lines and before the game was looked at. */
 	private final Boolean[] diary;
 	/** Things to get that lie in the bank, and trips and journeys that are passed over because the player has what they are for. */
-	private final java.util.BitSet inBank = new java.util.BitSet();
-	private final java.util.BitSet idle = new java.util.BitSet();
+	private final BitSet inBank = new BitSet();
+	private final BitSet idle = new BitSet();
 
 	View(Tracker t, Shown shown, Map<String, String> questStates, boolean bankSeen)
 	{
@@ -64,7 +63,7 @@ class View
 	 */
 	String words(int line)
 	{
-		Line l = route.lines.get(line);
+		Line l = route.line(line);
 		if (ticks[line] == Tracker.Tick.OPEN && inBank.get(line))
 		{
 			return (l.toCarry() > 1 ? l.toCarry() + " " : "") + l.item + IN_BANK;
@@ -75,7 +74,7 @@ class View
 	/** The stop you are at, or one past the last. */
 	int stop()
 	{
-		return at < ticks.length ? route.lines.get(at).stop : route.stops();
+		return at < ticks.length ? route.line(at).stop : route.stops();
 	}
 
 	/** Lines of this stop that are no longer open. */
@@ -106,8 +105,8 @@ class View
 		int closed = 0;
 		for (int i = 0; i < ticks.length; i++)
 		{
-			Line l = route.lines.get(i);
-			if (l.kind == Line.Kind.STEP && l.title.equals(name))
+			Line l = route.line(i);
+			if (l.isStep() && l.title.equals(name))
 			{
 				all++;
 				closed += ticks[i] == Tracker.Tick.OPEN ? 0 : 1;

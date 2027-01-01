@@ -1,28 +1,10 @@
 package com.osrsquestplanner;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import net.runelite.api.Actor;
-import net.runelite.api.Client;
-import net.runelite.api.GameObject;
-import net.runelite.api.ItemContainer;
-import net.runelite.api.NPC;
-import net.runelite.api.Player;
-import net.runelite.api.Quest;
-import net.runelite.api.QuestState;
+import com.google.common.primitives.Ints;
+import java.util.*;
+import net.runelite.api.*;
 import net.runelite.api.Scene;
-import net.runelite.api.Skill;
-import net.runelite.api.Tile;
-import net.runelite.api.TileItem;
-import net.runelite.api.TileObject;
-import net.runelite.api.WorldEntity;
-import net.runelite.api.WorldView;
-import net.runelite.api.coords.LocalPoint;
-import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.coords.*;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.config.ConfigManager;
 
@@ -82,7 +64,7 @@ class GameFacts implements Facts
 			at = boat.getLocalLocation();
 		}
 		WorldPoint w = WorldPoint.fromLocalInstance(client, at);
-		return w == null ? null : new Spot(w.getX(), w.getY(), w.getPlane());
+		return Spot.of(w);
 	}
 
 	/**
@@ -363,14 +345,7 @@ class GameFacts implements Facts
 
 	private static boolean has(int[] ids, int id)
 	{
-		for (int i : ids)
-		{
-			if (i == id)
-			{
-				return true;
-			}
-		}
-		return false;
+		return Ints.contains(ids, id);
 	}
 
 	@Override

@@ -1,12 +1,7 @@
 package com.osrsquestplanner;
 
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.FontMetrics;
-import java.awt.Graphics2D;
-import java.awt.Rectangle;
-import java.awt.geom.Path2D;
-import java.awt.geom.RoundRectangle2D;
+import java.awt.*;
+import java.awt.geom.*;
 import net.runelite.client.ui.FontManager;
 
 /** The signs and lines for the next steps, in the look of the web page's map (web/src/styles.css, .pin.sub and .paths). For the minimap and, larger, the world map. */

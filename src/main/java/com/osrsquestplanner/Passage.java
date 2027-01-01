@@ -1,12 +1,8 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*;
+import java.util.regex.*;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
 
 /**
@@ -15,6 +11,7 @@ import net.runelite.api.coords.WorldPoint;
  * that tile say which of several ladders it is, and the two ends say whether it goes up or down. Ride makes the lines in the box from
  * the same words; this is for the marks in the world.
  */
+@RequiredArgsConstructor
 final class Passage
 {
 	/** "Climb-up Ladder 12964": the words, then the number. */
@@ -49,45 +46,17 @@ final class Passage
 		this(id, words, from, to, at, "");
 	}
 
-	Passage(int id, String words, Spot from, Spot to, int at, String info)
-	{
-		this.id = id;
-		this.words = words;
-		this.from = from;
-		this.to = to;
-		this.at = at;
-		this.info = info == null ? "" : info;
-	}
-
 	/** From the words of Shortest Path, in the order of the way. A teleport has nothing to click in the world and is left out, and so is everything in a house. */
 	static List<Passage> of(List<?> transports, List<WorldPoint> path)
 	{
 		List<Passage> out = new ArrayList<>();
-		int at = 0;
-		for (Object o : transports)
+		for (Transport t : Transport.of(transports, path))
 		{
-			Map<?, ?> t = o instanceof Map ? (Map<?, ?>) o : Collections.emptyMap();
-			if (!(t.get("origin") instanceof WorldPoint) || !(t.get("destination") instanceof WorldPoint))
+			Matcher m = INFO.matcher(t.text("objectInfo"));
+			if (m.matches() && m.group(2).length() <= 9 && !AccountExport.house(t.from.x, t.from.y))
 			{
-				continue;
+				out.add(new Passage(Integer.parseInt(m.group(2)), m.group(1), t.from, t.to, t.at, choice(t.text("displayInfo"))));
 			}
-			WorldPoint a = (WorldPoint) t.get("origin");
-			WorldPoint b = (WorldPoint) t.get("destination");
-			for (int i = at + 1; i < path.size(); i++)
-			{
-				if (path.get(i).equals(b) && path.get(i - 1).equals(a))
-				{
-					at = i;
-					break;
-				}
-			}
-			Matcher m = INFO.matcher(t.get("objectInfo") instanceof String ? ((String) t.get("objectInfo")).replaceAll("[<>]", "").trim() : "");
-			if (!m.matches() || m.group(2).length() > 9 || AccountExport.house(a.getX(), a.getY()))
-			{
-				continue;
-			}
-			out.add(new Passage(Integer.parseInt(m.group(2)), m.group(1), new Spot(a.getX(), a.getY(), a.getPlane()), new Spot(b.getX(), b.getY(), b.getPlane()), at,
-				t.get("displayInfo") instanceof String ? choice((String) t.get("displayInfo")) : ""));
 		}
 		return Collections.unmodifiableList(out);
 	}

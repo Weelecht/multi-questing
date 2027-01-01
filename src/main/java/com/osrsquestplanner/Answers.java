@@ -1,11 +1,7 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*;
+import java.util.regex.*;
 
 /**
  * Finds the answer of this step among the options on the screen. It compares the words, not the number: with another quest open the game may
@@ -16,7 +12,7 @@ class Answers
 	private static final Pattern NUMBERED = Pattern.compile("^\\d\\.\\s+(.*)$");
 
 	private final List<String> wanted = new ArrayList<>();
-	private List<String> menu = Collections.emptyList();
+	private List<String> menu = List.of();
 	private int next;
 	private int chosen = -1;
 
@@ -41,7 +37,7 @@ class Answers
 	/** The conversation or its menu is gone: the same menu may come back for the next answer. */
 	void closed()
 	{
-		menu = Collections.emptyList();
+		menu = List.of();
 		chosen = -1;
 	}
 

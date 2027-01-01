@@ -1,5 +1,11 @@
 package com.osrsquestplanner;
 
+import java.util.*;
+import java.util.stream.Collectors;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.*;
+
+
 /** A place in the world. No RuneLite in here, so it can be tested without the game. */
 class Spot
 {
@@ -24,6 +30,22 @@ class Spot
 	Spot(int x, int y, int plane)
 	{
 		this(x, y, plane, true, null, null);
+	}
+
+	static Spot of(WorldPoint w)
+	{
+		return w == null ? null : new Spot(w.getX(), w.getY(), w.getPlane());
+	}
+
+	WorldPoint world()
+	{
+		return new WorldPoint(x, y, plane);
+	}
+
+	/** Its tiles in the area that the game has loaded, on the floor the player is on: more than one when a private copy of an area repeats it. */
+	List<LocalPoint> tiles(WorldView view)
+	{
+		return WorldPoint.toLocalInstance(view, world()).stream().filter(w -> w.getPlane() == view.getPlane()).map(w -> LocalPoint.fromWorld(view, w)).filter(Objects::nonNull).collect(Collectors.toList());
 	}
 
 	/** Tiles between two places, whatever the floor. */

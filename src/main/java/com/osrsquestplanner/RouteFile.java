@@ -1,11 +1,9 @@
 package com.osrsquestplanner;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonParseException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Objects;
+import com.google.common.primitives.Ints;
+import com.google.gson.*;
+import java.util.*;
+import java.util.stream.Collectors;
 
 /** The short route from our planner: format osrs-quest-planner-route, version 2. Unknown fields are ignored. runelite/README.md describes it. */
 class RouteFile
@@ -141,7 +139,7 @@ class RouteFile
 	static class Use
 	{
 		String item;
-		int quantity;
+		int quantity = 1;
 	}
 
 	static class Part
@@ -252,7 +250,7 @@ class RouteFile
 		{
 			s.place = clean(s.place);
 			s.area = clean(s.area);
-			s.travel = s.travel == null ? null : clean(s.travel);
+			s.travel = maybe(s.travel);
 			if (s.staff != null)
 			{
 				s.staff.why = clean(s.staff.why);
@@ -274,12 +272,12 @@ class RouteFile
 			{
 				p.what = clean(p.what);
 				p.kind = clean(p.kind);
-				p.quest = p.quest == null ? null : clean(p.quest);
-				p.item = p.item == null ? null : clean(p.item);
+				p.quest = maybe(p.quest);
+				p.item = maybe(p.item);
 			}
 			s.pickups = all(s.pickups);
 			s.banks = BankVisit.clean(s.banks);
-			if (s.bag != null && (s.bag.length < 2 || s.bag.length > 3 || java.util.Arrays.stream(s.bag).anyMatch(n -> n < 0 || n > 10_000)))
+			if (s.bag != null && (s.bag.length < 2 || s.bag.length > 3 || Arrays.stream(s.bag).anyMatch(n -> n < 0 || n > 10_000)))
 			{
 				s.bag = null;
 			}
@@ -309,23 +307,26 @@ class RouteFile
 				});
 				p.tools = all(p.tools);
 				p.tools.replaceAll(RouteFile::clean);
-				p.hint = p.hint == null || p.hint.trim().isEmpty() ? null : clean(p.hint);
+				p.hint = filled(p.hint);
 				p.price = Math.max(0, p.price);
-				p.coin = p.coin == null ? null : clean(p.coin);
+				p.coin = maybe(p.coin);
 			}
 			s.visits = all(s.visits);
 			for (Visit v : s.visits)
 			{
 				v.quest = clean(v.quest);
 				v.extra = all(v.extra);
-				v.extra.forEach(e -> e.text = clean(e.text));
-				v.extra.forEach(e -> e.task = e.task == null ? null : clean(e.task));
-				v.extra.forEach(e -> e.reward = e.reward == null ? null : clean(e.reward));
-				v.task = v.task == null ? null : clean(v.task);
-				v.reward = v.reward == null ? null : clean(v.reward);
+				v.extra.forEach(e ->
+				{
+					e.text = clean(e.text);
+					e.task = maybe(e.task);
+					e.reward = maybe(e.reward);
+				});
+				v.task = maybe(v.task);
+				v.reward = maybe(v.reward);
 				if (v.trip != null)
 				{
-					v.trip = all(v.trip).stream().map(RouteFile::clean).collect(java.util.stream.Collectors.toList());
+					v.trip = all(v.trip).stream().map(RouteFile::clean).collect(Collectors.toList());
 				}
 				v.train = all(v.train);
 				v.train.forEach(g -> g.skill = clean(g.skill));
@@ -377,7 +378,7 @@ class RouteFile
 				out.add(i);
 			}
 		}
-		return out.stream().mapToInt(Integer::intValue).toArray();
+		return Ints.toArray(out);
 	}
 
 	/** Text from outside: no markup, no line breaks, and not endless. */
@@ -391,13 +392,19 @@ class RouteFile
 		return t.length() > LONGEST_TEXT ? t.substring(0, LONGEST_TEXT) + "..." : t;
 	}
 
-	private static <T> List<T> all(List<T> list)
+	static String maybe(String s)
 	{
-		if (list == null)
-		{
-			return new ArrayList<>(Collections.emptyList());
-		}
-		List<T> out = new ArrayList<>(list);
+		return s == null ? null : clean(s);
+	}
+
+	static String filled(String s)
+	{
+		return s == null || s.trim().isEmpty() ? null : clean(s);
+	}
+
+	static <T> List<T> all(List<T> list)
+	{
+		List<T> out = new ArrayList<>(list == null ? List.of() : list);
 		out.removeIf(Objects::isNull);
 		return out;
 	}

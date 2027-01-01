@@ -1,7 +1,6 @@
 package com.osrsquestplanner;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.regex.*;
 
 /**
  * What finishes a step, read from its words: a talk, reaching a place, or an item that comes or goes. Of a step that asks for several
@@ -65,7 +64,7 @@ class Deed
 	/** Whether the game may show something in between: not when it says exactly when this step is over, and never in a fight. */
 	static boolean open(Line l)
 	{
-		return l != null && l.kind == Line.Kind.STEP && l.step != null && !Next.dangerous(l) && !l.step.finish && (l.step.done <= 0 || l.step.later);
+		return l != null && l.isStep() && l.step != null && !Next.dangerous(l) && !l.step.finish && (l.step.done <= 0 || l.step.later);
 	}
 
 	static Deed of(Line l)

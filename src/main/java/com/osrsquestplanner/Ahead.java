@@ -1,20 +1,18 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.List;
-import java.util.TreeMap;
-import java.util.TreeSet;
+import java.util.*;
+import lombok.RequiredArgsConstructor;
 
 /** The steps after this one, as numbered signs and the walks between them. Like the points inside a stop on the web page's map. No RuneLite in here. */
+@RequiredArgsConstructor
 class Ahead
 {
-	static final Ahead NOTHING = new Ahead(Collections.emptyList(), Collections.emptyList());
+	static final Ahead NOTHING = new Ahead(List.of(), List.of());
 	/** Places as close as this share one sign, as on the web page. */
 	private static final int TOGETHER = 3;
 
 	/** One place: 1 is the next step, 2 the one after it. */
+	@RequiredArgsConstructor
 	static class Sign
 	{
 		final Spot spot;
@@ -29,29 +27,16 @@ class Ahead
 		{
 			this(spot, kind, null);
 		}
-
-		private Sign(Spot spot, Line.Kind kind, String start)
-		{
-			this.spot = spot;
-			this.kind = kind;
-			this.start = start;
-		}
 	}
 
 	/** From one place to the next. */
+	@RequiredArgsConstructor
 	static class Leg
 	{
 		final Spot from;
 		final Spot to;
 		/** The walk that starts at the current step. */
 		final boolean first;
-
-		private Leg(Spot from, Spot to, boolean first)
-		{
-			this.from = from;
-			this.to = to;
-			this.first = first;
-		}
 
 		boolean exact()
 		{
@@ -66,12 +51,6 @@ class Ahead
 
 	final List<Sign> signs;
 	final List<Leg> legs;
-
-	private Ahead(List<Sign> signs, List<Leg> legs)
-	{
-		this.signs = signs;
-		this.legs = legs;
-	}
 
 	/** quiet: this close to a fight its sign is left out. A step without a place keeps its number, so 5 is always the fifth step from now. */
 	static Ahead of(Line now, List<Line> next, Spot here, int quiet)
@@ -119,7 +98,7 @@ class Ahead
 		for (int i = 0; i < t.route.endLine(0); i++)
 		{
 			// A journey is passed on arriving, so then the start is behind the player as well.
-			if (t.tick(i) != Tracker.Tick.OPEN)
+			if (!t.isOpen(i))
 			{
 				return this;
 			}

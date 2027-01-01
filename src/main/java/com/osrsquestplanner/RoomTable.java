@@ -1,18 +1,9 @@
 package com.osrsquestplanner;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import java.io.InputStream;
-import java.io.InputStreamReader;
+import com.google.gson.*;
 import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import lombok.RequiredArgsConstructor;
 
 /**
  * How many places of the pack each quest takes and gives back, step by step, and which things are tools that several quests use.
@@ -27,6 +18,7 @@ final class RoomTable
 	static final RoomTable NONE = new RoomTable();
 
 	/** Something that a step hands out, has picked up or made (places above 0), or that is used up or handed in there (below 0). */
+	@RequiredArgsConstructor
 	static final class Event
 	{
 		final int places;
@@ -36,15 +28,6 @@ final class RoomTable
 		final boolean least;
 		/** One place however many. */
 		final boolean stack;
-
-		Event(int places, String item, int[] ids, boolean least, boolean stack)
-		{
-			this.places = places;
-			this.item = item;
-			this.ids = ids;
-			this.least = least;
-			this.stack = stack;
-		}
 	}
 
 	static final class Quest
@@ -67,16 +50,9 @@ final class RoomTable
 	/** The table that comes with the plugin, or an empty one. */
 	static RoomTable load(Gson gson)
 	{
-		try (InputStream in = RoomTable.class.getResourceAsStream(FILE))
+		try (Reader in = Resources.open(FILE))
 		{
-			if (in == null)
-			{
-				return NONE;
-			}
-			try (Reader r = new InputStreamReader(in, StandardCharsets.UTF_8))
-			{
-				return read(gson, r);
-			}
+			return in == null ? NONE : read(gson, in);
 		}
 		catch (Exception e)
 		{
@@ -113,7 +89,7 @@ final class RoomTable
 			}
 			if (all.has("quests"))
 			{
-				for (Map.Entry<String, JsonElement> q : all.getAsJsonObject("quests").entrySet())
+				for (var q : all.getAsJsonObject("quests").entrySet())
 				{
 					JsonObject o = q.getValue().getAsJsonObject();
 					Quest quest = new Quest();
@@ -131,7 +107,7 @@ final class RoomTable
 					quest.least = o.has("least") && o.get("least").getAsBoolean();
 					if (o.has("steps"))
 					{
-						for (Map.Entry<String, JsonElement> s : o.getAsJsonObject("steps").entrySet())
+						for (var s : o.getAsJsonObject("steps").entrySet())
 						{
 							List<Event> events = new ArrayList<>();
 							for (JsonElement e : s.getValue().getAsJsonArray())
@@ -172,7 +148,7 @@ final class RoomTable
 	{
 		Quest q = quests.get(quest);
 		List<Event> e = q == null ? null : q.steps.get(step);
-		return e == null ? Collections.emptyList() : e;
+		return e == null ? List.of() : e;
 	}
 
 	/** The kind of tool this item is ("hammer", "worn", "tool"), or null when it is none. */

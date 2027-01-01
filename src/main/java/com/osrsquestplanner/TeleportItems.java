@@ -1,19 +1,12 @@
 package com.osrsquestplanner;
 
 import com.google.gson.Gson;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import java.util.*;
+import java.util.function.*;
+import javax.inject.*;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
 import net.runelite.api.gameval.InterfaceID;
-import net.runelite.api.widgets.Widget;
 
 /**
  * The teleports on the way and what they need: a word for each line of the transport box, and at a bank what the teleports up to the next bank
@@ -27,19 +20,13 @@ final class TeleportItems implements BankList.Source
 	static final String WHY = "teleports";
 
 	/** What to say at a bank about the teleports up to the next one. */
+	@RequiredArgsConstructor
 	static final class Along
 	{
 		final int ready;
 		final int all;
 		/** The later teleports that are not ready: name and word, and how it stands. The ones of the walk in the box have their word there. */
 		final List<TeleportCheck.Result> open;
-
-		Along(int ready, int all, List<TeleportCheck.Result> open)
-		{
-			this.ready = ready;
-			this.all = all;
-			this.open = open;
-		}
 	}
 
 	private final Supplier<List<Ride>> rides;
@@ -51,7 +38,7 @@ final class TeleportItems implements BankList.Source
 	private final BankList list;
 	private final Teleports data;
 
-	private List<TeleportCheck.Result> results = Collections.emptyList();
+	private List<TeleportCheck.Result> results = List.of();
 	private final Map<Ride, TeleportCheck.Result> words = new IdentityHashMap<>();
 	private int inBox;
 	private boolean atBank;
@@ -163,7 +150,7 @@ final class TeleportItems implements BankList.Source
 		Bag bag = list.bag();
 		if (bag == null || !on.getAsBoolean())
 		{
-			results = Collections.emptyList();
+			results = List.of();
 			words.clear();
 			along = null;
 			page = null;
@@ -226,7 +213,7 @@ final class TeleportItems implements BankList.Source
 				}
 			}
 		}
-		results = uses.isEmpty() ? Collections.emptyList() : TeleportCheck.check(data, Kit.of(client, f, bag), uses);
+		results = uses.isEmpty() ? List.of() : TeleportCheck.check(data, Kit.of(client, f, bag), uses);
 		words.clear();
 		for (int i = 0; i < asked.size() && i < results.size(); i++)
 		{
@@ -234,8 +221,7 @@ final class TeleportItems implements BankList.Source
 		}
 		// What is to take out may have changed with the way in the box: the list for the bank looks again.
 		list.again();
-		Widget open = client.getWidget(InterfaceID.Bankmain.UNIVERSE);
-		atBank = (open != null && !open.isHidden()) || list.banks().near(here.get(), AT_BANK);
+		atBank = Windows.open(client, InterfaceID.Bankmain.UNIVERSE) != null || list.banks().near(here.get(), AT_BANK);
 		along = count();
 	}
 

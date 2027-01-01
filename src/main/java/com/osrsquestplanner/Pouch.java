@@ -1,10 +1,7 @@
 package com.osrsquestplanner;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
-import net.runelite.api.Client;
-import net.runelite.api.EnumComposition;
+import java.util.*;
+import net.runelite.api.*;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarbitID;
 
@@ -50,7 +47,7 @@ final class Pouch
 				out.merge(id, amount, Integer::sum);
 			}
 		}
-		return out == null ? Collections.emptyMap() : out;
+		return out == null ? Map.of() : out;
 	}
 
 	static boolean in(Map<Integer, Integer> items)

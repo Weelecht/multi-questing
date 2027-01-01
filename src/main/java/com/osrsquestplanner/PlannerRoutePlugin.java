@@ -1,56 +1,29 @@
 package com.osrsquestplanner;
 
 import com.google.gson.Gson;
-import com.google.inject.Binder;
-import com.google.inject.Provides;
-import com.osrsquestplanner.connect.Connection;
-import com.osrsquestplanner.connect.QuestHelperConnection;
-import com.osrsquestplanner.connect.ShortestPathConnection;
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.Toolkit;
-import java.awt.datatransfer.DataFlavor;
-import java.awt.datatransfer.StringSelection;
-import java.awt.datatransfer.UnsupportedFlavorException;
+import com.google.inject.*;
+import com.osrsquestplanner.connect.*;
+import static com.osrsquestplanner.PlannerRouteConfig.GROUP;
+import java.awt.*;
+import java.awt.datatransfer.*;
 import java.awt.image.BufferedImage;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.time.ZoneId;
+import java.io.*;
+import java.time.*;
 import java.time.temporal.ChronoUnit;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.*;
 import java.util.stream.Collectors;
+import javax.imageio.ImageIO;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
+import lombok.Getter;
+import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.ChatMessageType;
-import net.runelite.api.Client;
-import net.runelite.api.GameState;
-import net.runelite.api.Item;
-import net.runelite.api.ItemComposition;
-import net.runelite.api.ItemContainer;
-import net.runelite.api.MenuAction;
-import net.runelite.api.NPC;
+import net.runelite.api.*;
 import net.runelite.api.coords.WorldPoint;
-import net.runelite.api.events.ChatMessage;
-import net.runelite.api.events.GameStateChanged;
-import net.runelite.api.events.GameTick;
-import net.runelite.api.events.ItemContainerChanged;
-import net.runelite.api.events.ItemDespawned;
-import net.runelite.api.events.ItemSpawned;
-import net.runelite.api.events.MenuOptionClicked;
-import net.runelite.api.events.VarbitChanged;
-import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.events.*;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
@@ -58,22 +31,14 @@ import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.events.ConfigChanged;
-import net.runelite.client.events.PluginChanged;
-import net.runelite.client.events.PluginMessage;
-import net.runelite.client.events.RuneScapeProfileChanged;
+import net.runelite.client.events.*;
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.input.KeyManager;
-import net.runelite.client.input.MouseManager;
-import net.runelite.client.plugins.Plugin;
-import net.runelite.client.plugins.PluginDependency;
-import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.input.*;
+import net.runelite.client.plugins.*;
 import net.runelite.client.plugins.banktags.BankTagsPlugin;
-import net.runelite.client.ui.ClientToolbar;
-import net.runelite.client.ui.NavigationButton;
-import net.runelite.client.ui.overlay.OverlayManager;
-import net.runelite.client.util.HotkeyListener;
-import net.runelite.client.util.Text;
+import net.runelite.client.ui.*;
+import net.runelite.client.ui.overlay.*;
+import net.runelite.client.util.*;
 
 /**
  * Follows a route of the OSRS quest planner. It only shows information: it clicks nothing, types nothing, adds no menu entries and changes
@@ -83,6 +48,7 @@ import net.runelite.client.util.Text;
 @Slf4j
 @PluginDescriptor(name = Connection.US, description = "Efficient pathing tool for multi questing", tags = {"quest", "multi-quest", "route", "guide", "planner", "path", "ironman", "main"})
 @PluginDependency(BankTagsPlugin.class)
+@Accessors(fluent = true)
 public class PlannerRoutePlugin extends Plugin
 {
 	static final String ROUTE = "route";
@@ -112,6 +78,8 @@ public class PlannerRoutePlugin extends Plugin
 	@Inject private ScheduledExecutorService executor;
 	@Inject private PlannerRouteConfig config;
 	@Inject private StepOverlay stepOverlay;
+	/** The boats and teleports to the current step. */
+	@Getter
 	@Inject private Trip trip;
 	@Inject private SceneOverlay sceneOverlay;
 	@Inject private MinimapOverlay minimapOverlay;
@@ -156,11 +124,22 @@ public class PlannerRoutePlugin extends Plugin
 
 	private volatile Guide guide;
 	private volatile boolean running;
+	@Getter
 	private volatile Shown shown;
+	/** The steps after this one, for the minimap and the world map. */
+	@Getter
 	private volatile Ahead ahead = Ahead.NOTHING;
+	/**
+	 * What to head for right now. While something to buy or pick up comes first (holds), it is the only thing with a path, a list of
+	 * transport and marks: everything that shows a way asks here. Never null.
+	 */
+	@Getter
 	private volatile Goal goal = Goal.STEP;
 	/** For a thing that a monster drops: who to kill for it, as of this game tick. Null for everything else. */
+	@Getter
 	private volatile Hunt hunt;
+	/** Where the player stood at the last tick, or null. */
+	@Getter
 	private volatile Spot here;
 	/** Where our path leads while Quest Helper guides and draws none itself, or null. */
 	private Spot ledTo;
@@ -173,6 +152,7 @@ public class PlannerRoutePlugin extends Plugin
 	private volatile Instant bankAt;
 
 	/** From here on: used on the client thread only. */
+	@Getter
 	private Tracker tracker;
 	private String routeText;
 	/** The route was loaded before signing in, so it still has to be saved for the account that signs in next. */
@@ -196,6 +176,8 @@ public class PlannerRoutePlugin extends Plugin
 	private boolean bankAsked;
 	/** Game ticks since the login. */
 	private int ticksIn;
+	/** What the player has, for the shop window. On the client thread. */
+	@Getter
 	private final Bag bag = new Bag();
 	/** Read when a bank list names a teleport tablet for the first time. */
 	private Teleports teleports;
@@ -227,9 +209,9 @@ public class PlannerRoutePlugin extends Plugin
 	/** The player fights, as far as we can tell: then the Switch button does not draw the eye and Quest Helper's page does not come up. */
 	private boolean fighting;
 	/** The time in milliseconds, for the pulse of the Switch button and for "3 seconds ago". Tests set their own. */
-	java.util.function.LongSupplier clock = System::currentTimeMillis;
+	LongSupplier clock = System::currentTimeMillis;
 	/** Puts words on the clipboard and says whether that worked. Tests have no clipboard and set their own. */
-	java.util.function.Predicate<String> clipboard = PlannerRoutePlugin::toClipboard;
+	Predicate<String> clipboard = PlannerRoutePlugin::toClipboard;
 	private Line pointedAt;
 	private boolean pointedQuiet;
 	/** Where the mark on the map and the path were last sent. */
@@ -286,13 +268,7 @@ public class PlannerRoutePlugin extends Plugin
 		panel = new PlannerRoutePanel(new Actions());
 		button = NavigationButton.builder().tooltip("Multi questing").icon(icon()).priority(9).panel(panel).build();
 		toolbar.addNavigation(button);
-		overlays.add(stepOverlay);
-		overlays.add(sceneOverlay);
-		overlays.add(startOverlay);
-		overlays.add(minimapOverlay);
-		overlays.add(worldMapSteps);
-		overlays.add(answersOverlay);
-		overlays.add(itemsOverlay);
+		drawn().forEach(overlays::add);
 		bankMarks.start(bag);
 		holdings.start();
 		panel.icons(itemManager::getImage);
@@ -308,7 +284,7 @@ public class PlannerRoutePlugin extends Plugin
 		executor.execute(this::readGuide);
 		clientThread.invoke(() ->
 		{
-			if (client.getGameState() == GameState.LOGGED_IN)
+			if (inGame())
 			{
 				scene.readGround();
 			}
@@ -321,13 +297,7 @@ public class PlannerRoutePlugin extends Plugin
 	protected void shutDown()
 	{
 		running = false;
-		overlays.remove(stepOverlay);
-		overlays.remove(sceneOverlay);
-		overlays.remove(startOverlay);
-		overlays.remove(minimapOverlay);
-		overlays.remove(worldMapSteps);
-		overlays.remove(answersOverlay);
-		overlays.remove(itemsOverlay);
+		drawn().forEach(overlays::remove);
 		bankMarks.stop();
 		holdings.stop();
 		bankList.remove(coinsToTake);
@@ -350,23 +320,25 @@ public class PlannerRoutePlugin extends Plugin
 		});
 	}
 
+	private List<Overlay> drawn()
+	{
+		return List.of(stepOverlay, sceneOverlay, startOverlay, minimapOverlay, worldMapSteps, answersOverlay, itemsOverlay);
+	}
+
 	/** Not on the client thread: it takes a moment. */
 	private void readGuide()
 	{
-		try (InputStream in = PlannerRoutePlugin.class.getResourceAsStream(Guide.FILE))
+		try (Reader in = Resources.open(Guide.FILE); Reader more = Resources.open(Guide.MONSTERS))
 		{
 			if (in == null)
 			{
 				throw new IllegalStateException("The quest steps are missing from the plugin. Build the plugin again.");
 			}
-			guide = Guide.read(gson, new InputStreamReader(in, StandardCharsets.UTF_8));
+			guide = Guide.read(gson, in);
 			readHelperSteps();
 			log.debug("Quest steps read: {} quests, version {}", guide.quests().size(), guide.stamp);
-			try (InputStream more = PlannerRoutePlugin.class.getResourceAsStream(Guide.MONSTERS))
-			{
-				// Who drops what. Without the file monsters are found by name only.
-				log.debug("Monsters read: {}", more == null ? 0 : guide.readMonsters(gson, new InputStreamReader(more, StandardCharsets.UTF_8)));
-			}
+			// Who drops what. Without the file monsters are found by name only.
+			log.debug("Monsters read: {}", more == null ? 0 : guide.readMonsters(gson, more));
 			clientThread.invoke(() ->
 			{
 				if (running)
@@ -383,38 +355,15 @@ public class PlannerRoutePlugin extends Plugin
 		}
 	}
 
-	Shown shown()
-	{
-		return shown;
-	}
-
 	StepOverlay box()
 	{
 		return stepOverlay;
 	}
 
-	/** The steps after this one, for the minimap and the world map. */
-	Ahead ahead()
-	{
-		return ahead;
-	}
-
-	/** The boats and teleports to the current step. */
-	Trip trip()
-	{
-		return trip;
-	}
-
-	/** Where the player stood at the last tick, or null. */
-	Spot here()
-	{
-		return here;
-	}
-
 	/** The squares of a walk between two of the next steps. On the client thread. */
 	List<WorldPoint> walk(Ahead.Leg leg)
 	{
-		return config.path() ? walks.of(leg) : Collections.emptyList();
+		return config.path() ? walks.of(leg) : List.of();
 	}
 
 	/** Skip what is shown: this step, or, while Quest Helper leads, this whole part of the quest. */
@@ -445,7 +394,7 @@ public class PlannerRoutePlugin extends Plugin
 			Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
 			return true;
 		}
-		catch (IllegalStateException | java.awt.HeadlessException e)
+		catch (IllegalStateException | HeadlessException e)
 		{
 			return false;
 		}
@@ -465,10 +414,9 @@ public class PlannerRoutePlugin extends Plugin
 			{
 				return;
 			}
-			boolean in = client.getGameState() == GameState.LOGGED_IN;
+			boolean in = inGame();
 			GameFacts facts = in ? new GameFacts(client, bag, export) : null;
-			conductor.setup(config.guiding().rule, questHelper.there());
-			conductor.look(wanted(facts), tracker.part());
+			conductorLooks(facts);
 			String name = in ? conductor.press() : null;
 			if (name == null)
 			{
@@ -493,11 +441,34 @@ public class PlannerRoutePlugin extends Plugin
 			{
 				say(switchSaid);
 			}
-			Shown.Lead before = lead;
-			lead = lead(facts);
-			tell(before, lead);
-			refresh(facts == null ? null : facts.here(), true);
+			leadOn(facts);
 		});
+	}
+
+	private boolean inGame()
+	{
+		return client.getGameState() == GameState.LOGGED_IN;
+	}
+
+	/** Whether Quest Helper is asked for the quests, and not our own steps. */
+	private boolean guided()
+	{
+		return questHelper.there() && config.guiding() != PlannerRouteConfig.Guiding.OWN;
+	}
+
+	/** Who leads now, and everything drawn again. */
+	private void leadOn(GameFacts facts)
+	{
+		Shown.Lead before = lead;
+		lead = lead(facts);
+		tell(before, lead);
+		refresh(facts == null ? null : facts.here(), true);
+	}
+
+	private void conductorLooks(GameFacts facts)
+	{
+		conductor.setup(config.guiding().rule, questHelper.there());
+		conductor.look(wanted(facts), tracker.part());
 	}
 
 	private void said(String words)
@@ -521,14 +492,14 @@ public class PlannerRoutePlugin extends Plugin
 	private Shown.Where where = Shown.Where.NONE;
 	private int whereFor;
 	/** The lines of the places in where. */
-	private final List<Integer> placesAt = new java.util.ArrayList<>();
+	private final List<Integer> placesAt = new ArrayList<>();
 	/** When the plan last stood at each quest, in ticks, to tell its progress from that of a quest the plan is not at. */
 	private final Map<String, Integer> stood = new HashMap<>();
 	private int time;
 	private int rises;
 	private int oddSince = -1;
 	private String oddQuest;
-	private final java.util.ArrayDeque<Long> pages = new java.util.ArrayDeque<>();
+	private final ArrayDeque<Long> pages = new ArrayDeque<>();
 	private boolean paged;
 
 	/** The player is not where the plan is, or wants to know: look at everything for some ticks, and then see Stuck. Nothing is moved before that. */
@@ -541,7 +512,7 @@ public class PlannerRoutePlugin extends Plugin
 				return;
 			}
 			where(Shown.Where.NONE, 0);
-			if (client.getGameState() != GameState.LOGGED_IN)
+			if (!inGame())
 			{
 				said("Sign in first: the game shows how far you are.");
 			}
@@ -580,7 +551,7 @@ public class PlannerRoutePlugin extends Plugin
 		pages.clear();
 		if (a.sure != null)
 		{
-			Line l = tracker.route.lines.get(a.sure.line);
+			Line l = tracker.route.line(a.sure.line);
 			go(a.sure.line, l.step == null ? 0 : l.step.n, false);
 		}
 		else if (a.right || (a.choices.isEmpty() && a.now != null))
@@ -596,13 +567,13 @@ public class PlannerRoutePlugin extends Plugin
 		else
 		{
 			placesAt.clear();
-			List<String> places = new java.util.ArrayList<>();
-			List<String> tips = new java.util.ArrayList<>();
+			List<String> places = new ArrayList<>();
+			List<String> tips = new ArrayList<>();
 			for (Stuck.Option o : a.choices)
 			{
 				placesAt.add(o.line);
 				places.add(place(o.line));
-				tips.add(tracker.route.lines.get(o.line).text);
+				tips.add(tracker.route.line(o.line).text);
 			}
 			switchSaid = null;
 			where(new Shown.Where("Or are you here?", places, false, tips), ASKING);
@@ -640,7 +611,7 @@ public class PlannerRoutePlugin extends Plugin
 
 	private String place(int line)
 	{
-		Line l = tracker.route.lines.get(line);
+		Line l = tracker.route.line(line);
 		return l.title + (l.step == null ? "" : ", step " + l.step.n);
 	}
 
@@ -674,7 +645,7 @@ public class PlannerRoutePlugin extends Plugin
 		{
 			conductor.follow();
 			switchSaid = null;
-			where(new Shown.Where("Now at step " + number(line), Collections.emptyList(), true, Collections.emptyList()), UNDOING);
+			where(new Shown.Where("Now at step " + number(line), List.of(), true, List.of()), UNDOING);
 			say("The plan went to " + place(line) + ". Undo takes it back.");
 			moved(before, chosen ? "chosen after Stuck" : "Stuck was pressed and only this place fits");
 			savePlace();
@@ -683,7 +654,7 @@ public class PlannerRoutePlugin extends Plugin
 
 	private String number(int line)
 	{
-		Line l = tracker.route.lines.get(line);
+		Line l = tracker.route.line(line);
 		return l.step == null ? String.valueOf(line + 1) : String.valueOf(l.step.n);
 	}
 
@@ -736,7 +707,7 @@ public class PlannerRoutePlugin extends Plugin
 	private void watchOdd()
 	{
 		time++;
-		String at = tracker.target() == null || tracker.target().kind != Line.Kind.STEP ? null : tracker.target().title;
+		String at = tracker.target() == null || !tracker.target().isStep() ? null : tracker.target().title;
 		if (tracker.rises() != rises)
 		{
 			rises = tracker.rises();
@@ -823,7 +794,7 @@ public class PlannerRoutePlugin extends Plugin
 	/** The box on screen becomes one line, or opens again. Remembered by RuneLite like any other setting. */
 	void fold()
 	{
-		configManager.setConfiguration(PlannerRouteConfig.GROUP, "folded", !config.folded());
+		configManager.setConfiguration(GROUP, "folded", !config.folded());
 	}
 
 	/** Whether the route is what the player follows now: not paused, and no other quest opened by hand. What to put away is said only then. */
@@ -850,25 +821,6 @@ public class PlannerRoutePlugin extends Plugin
 		return bankAt != null;
 	}
 
-	Tracker tracker()
-	{
-		return tracker;
-	}
-
-	/**
-	 * What to head for right now. While something to buy or pick up comes first (holds), it is the only thing with a path, a list of
-	 * transport and marks: everything that shows a way asks here. Never null.
-	 */
-	Goal goal()
-	{
-		return goal;
-	}
-
-	Hunt hunt()
-	{
-		return hunt;
-	}
-
 	/** The place that is marked in the world and on the minimap now, or null. */
 	Spot marked()
 	{
@@ -876,12 +828,6 @@ public class PlannerRoutePlugin extends Plugin
 		Shown s = shown;
 		// Not the shop or the place of what lies in the bank.
 		return g.holds ? g.place : s == null || g.waits(s.line) ? null : s.line.spot;
-	}
-
-	/** What the player has, for the shop window. On the client thread. */
-	Bag bag()
-	{
-		return bag;
 	}
 
 	/** What the buttons in the side panel do. They are pressed on Swing's thread. */
@@ -901,7 +847,7 @@ public class PlannerRoutePlugin extends Plugin
 			}
 			catch (IOException | IllegalStateException e)
 			{
-				panel.say("Another program is using the clipboard. Try again.");
+				panel.say(CLIPBOARD_BUSY);
 				return;
 			}
 			loadText(text);
@@ -932,13 +878,9 @@ public class PlannerRoutePlugin extends Plugin
 
 		private void put(AccountExport.Copy c)
 		{
-			try
+			if (!toClipboard(c.text))
 			{
-				Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(c.text), null);
-			}
-			catch (IllegalStateException e)
-			{
-				panel.say("Another program is using the clipboard. Try again.");
+				panel.say(CLIPBOARD_BUSY);
 				return;
 			}
 			log.debug("Account copied to the clipboard");
@@ -1048,7 +990,7 @@ public class PlannerRoutePlugin extends Plugin
 			conductor.follow();
 			// While the route is paused the box is about the whole part of the quest as well, see Shown.of: so is the button.
 			Line l = t.current();
-			boolean whole = lead.helper || (lead.paused && l != null && !l.helpers.isEmpty() && (l.kind != Line.Kind.STEP || l.step != null));
+			boolean whole = lead.helper || (lead.paused && l != null && !l.helpers.isEmpty() && (!l.isStep() || l.step != null));
 			if (whole && !looking(l))
 			{
 				t.finishRun();
@@ -1102,13 +1044,12 @@ public class PlannerRoutePlugin extends Plugin
 		}
 	}
 
-	/** One line in the log for each change of place. */
 	/** Quest Helper's steps and conditions, lined up with the quest steps that were just read. Not on the client thread. */
 	private void readHelperSteps() throws IOException
 	{
-		try (InputStream more = PlannerRoutePlugin.class.getResourceAsStream(HelperSteps.FILE))
+		try (Reader in = Resources.open(HelperSteps.FILE))
 		{
-			HelperSteps helperSteps = more == null ? null : HelperSteps.read(gson, new InputStreamReader(more, StandardCharsets.UTF_8));
+			HelperSteps helperSteps = in == null ? null : HelperSteps.read(gson, in);
 			// Made for other quest steps than these: its step numbers would point at the wrong steps.
 			helperWatch = new HelperWatch(helperSteps != null && Objects.equals(helperSteps.stamp, guide.stamp) ? helperSteps : null);
 			log.debug("Quest Helper's conditions read: {}", helperSteps == null ? "none" : helperSteps.quests.size() + " quests, Quest Helper " + helperSteps.helperVersion);
@@ -1129,6 +1070,7 @@ public class PlannerRoutePlugin extends Plugin
 		return q == null ? -1 : questHelper.place(l.quest.helpers, q.walk);
 	}
 
+	/** One line in the log for each change of place. */
 	private void moved(int before, String why)
 	{
 		if (tracker.position() != before)
@@ -1144,7 +1086,7 @@ public class PlannerRoutePlugin extends Plugin
 		{
 			return "at the end of the route";
 		}
-		String what = l.kind == Line.Kind.PICKUP ? "get " + l.item : l.kind == Line.Kind.TRAIN ? "train " + l.skill + " to " + l.level : l.kind == Line.Kind.TRAVEL ? "travel"
+		String what = l.isPickup() ? "get " + l.item : l.isTraining() ? "train " + l.skill + " to " + l.level : l.isTravel() ? "travel"
 			: l.title + (l.step == null ? ", own text" : " step " + l.step.n) + (l.fight() ? ", a fight" : "");
 		RouteFile.Stop s = tracker.route.stop(l);
 		return "stop " + s.n + " (" + s.place + "), line " + (tracker.position() + 1) + " of " + tracker.route.lines.size() + ": " + what;
@@ -1186,17 +1128,17 @@ public class PlannerRoutePlugin extends Plugin
 		savedPlace = null;
 		if (unsaved)
 		{
-			configManager.setConfiguration(PlannerRouteConfig.GROUP, WAITING_ROUTE, Packed.pack(routeText));
+			configManager.setConfiguration(GROUP, WAITING_ROUTE, Packed.pack(routeText));
 			return;
 		}
-		configManager.setRSProfileConfiguration(PlannerRouteConfig.GROUP, ROUTE, Packed.pack(routeText));
+		configManager.setRSProfileConfiguration(GROUP, ROUTE, Packed.pack(routeText));
 		forgetWaiting();
 	}
 
 	private void forgetWaiting()
 	{
-		configManager.unsetConfiguration(PlannerRouteConfig.GROUP, WAITING_ROUTE);
-		configManager.unsetConfiguration(PlannerRouteConfig.GROUP, WAITING_PLACE);
+		configManager.unsetConfiguration(GROUP, WAITING_ROUTE);
+		configManager.unsetConfiguration(GROUP, WAITING_PLACE);
 	}
 
 	/** An account is there now: the route that waited belongs to it. */
@@ -1236,7 +1178,7 @@ public class PlannerRoutePlugin extends Plugin
 
 	private String saved(String key, String waiting)
 	{
-		return unsaved ? configManager.getConfiguration(PlannerRouteConfig.GROUP, waiting) : configManager.getRSProfileConfiguration(PlannerRouteConfig.GROUP, key);
+		return unsaved ? configManager.getConfiguration(GROUP, waiting) : configManager.getRSProfileConfiguration(GROUP, key);
 	}
 
 	/** Bring back the route of the account that is signed in, or one that still waits for an account. */
@@ -1246,7 +1188,7 @@ public class PlannerRoutePlugin extends Plugin
 		{
 			return;
 		}
-		unsaved = configManager.getConfiguration(PlannerRouteConfig.GROUP, WAITING_ROUTE) != null;
+		unsaved = configManager.getConfiguration(GROUP, WAITING_ROUTE) != null;
 		if (!unsaved && configManager.getRSProfileKey() == null)
 		{
 			return;
@@ -1296,8 +1238,8 @@ public class PlannerRoutePlugin extends Plugin
 		forgetWaiting();
 		if (configManager.getRSProfileKey() != null)
 		{
-			configManager.unsetRSProfileConfiguration(PlannerRouteConfig.GROUP, ROUTE);
-			configManager.unsetRSProfileConfiguration(PlannerRouteConfig.GROUP, PLACE);
+			configManager.unsetRSProfileConfiguration(GROUP, ROUTE);
+			configManager.unsetRSProfileConfiguration(GROUP, PLACE);
 		}
 		say("The route is removed.");
 	}
@@ -1356,30 +1298,32 @@ public class PlannerRoutePlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged e)
 	{
-		if (e.getGameState() == GameState.LOADING || e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING)
+		GameState now = e.getGameState();
+		boolean gone = now == GameState.LOGIN_SCREEN || now == GameState.HOPPING;
+		if (gone || now == GameState.LOADING)
 		{
 			scene.clear();
 			starts.clear();
 			scene.forgetGround();
 		}
-		if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING)
+		if (gone)
 		{
 			// The game forgets its arrow; point again when the player is back.
 			wayFinder.clear();
 			pointedAt = null;
 		}
-		if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING || e.getGameState() == GameState.LOGGING_IN)
+		if (gone || now == GameState.LOGGING_IN)
 		{
 			ticksIn = 0;
 			bankOpened = false;
 			lookAgain(false);
 		}
-		if (e.getGameState() == GameState.LOADING)
+		if (now == GameState.LOADING)
 		{
 			// A new area: a plain look at the numbers, which catches what an event may have missed. The quest list is asked in turn, not all at once.
 			numbersChanged = true;
 		}
-		if (e.getGameState() == GameState.LOGIN_SCREEN)
+		if (now == GameState.LOGIN_SCREEN)
 		{
 			saveBank();
 			questHelper.forget();
@@ -1444,7 +1388,7 @@ public class PlannerRoutePlugin extends Plugin
 		{
 			log.debug("Quest Helper shows {}", said.map(q -> "the quest " + q).orElse("no quest"));
 			asks.heard(said.orElse(null), now());
-			conductor.answered(said.orElse(null), isFinished(conductor.selected(), facts));
+			conductor.answered(said.orElse(null), QuestProgress.finished(guide.questOfHelper(conductor.selected()), facts));
 		}
 		String looks = conductor.aside() ? conductor.chosen() : null;
 		if (looks == null ? lookedAt != null : !looks.equals(lookedAt))
@@ -1560,7 +1504,7 @@ public class PlannerRoutePlugin extends Plugin
 		// A line with our own text only, such as a task of a diary: Quest Helper has the diary, but picks the order of its tasks by itself
 		// and may show another one. So the task that the route wants here stays ours, with our own words, mark and path, and Quest Helper
 		// is not asked for the diary at all: its arrow would point at that other task. Only where it shows this very task does it lead.
-		boolean own = line != null && line.kind == Line.Kind.STEP && line.step == null && led == null;
+		boolean own = line != null && line.isStep() && line.step == null && led == null;
 		// The diary is in Quest Helper all the same, which is worth a word in the box.
 		String also = own && line.diary && !line.helpers.isEmpty() && conductor.ready() ? line.helpers.get(0) : null;
 		// Our own steps as the fallback: only worth a word at a step of a quest.
@@ -1611,24 +1555,6 @@ public class PlannerRoutePlugin extends Plugin
 		log.debug("Quest Helper's step: \"{}\", {}", Shown.cut(words, 80), ours == null || ours.length < 3 ? "not known to us" : (ours[2] == 1 ? "is our step " : "by its place our step ") + ours[0] + (ours[1] == ours[0] ? "" : " to " + ours[1]));
 	}
 
-	/** What Quest Helper tells us, for whoever keeps the plan in step with it: the quest that it shows, null for none or when it does not say. */
-	String helperQuest()
-	{
-		return conductor.selected();
-	}
-
-	/** The words of the step that Quest Helper shows, or null when it does not say. Only an extra sign: the plan does not depend on it. */
-	String helperStep()
-	{
-		return questHelper.step();
-	}
-
-	private boolean isFinished(String helper, GameFacts facts)
-	{
-		Guide.Quest q = helper == null ? null : guide.questOfHelper(helper);
-		return q != null && q.id != null && facts.finished(q.id);
-	}
-
 	@Subscribe
 	public void onItemContainerChanged(ItemContainerChanged e)
 	{
@@ -1637,7 +1563,7 @@ public class PlannerRoutePlugin extends Plugin
 
 	private void readBags()
 	{
-		if (client.getGameState() == GameState.LOGGED_IN)
+		if (inGame())
 		{
 			read(InventoryID.INV, client.getItemContainer(InventoryID.INV));
 			read(InventoryID.WORN, client.getItemContainer(InventoryID.WORN));
@@ -1683,7 +1609,7 @@ public class PlannerRoutePlugin extends Plugin
 		else if (id == InventoryID.BANK)
 		{
 			// Closing the bank empties the container as well; that is not an empty bank.
-			if (bankOnScreen())
+			if (onScreen(InterfaceID.Bankmain.UNIVERSE))
 			{
 				boolean first = bankAt == null;
 				bag.bank(count(c, true));
@@ -1739,7 +1665,7 @@ public class PlannerRoutePlugin extends Plugin
 	{
 		if (bankChanged && bag.bank() != null && configManager.getRSProfileKey() != null)
 		{
-			configManager.setRSProfileConfiguration(PlannerRouteConfig.GROUP, BANK, BankMemory.save(bag.bank(), bankAt, bankOwner));
+			configManager.setRSProfileConfiguration(GROUP, BANK, BankMemory.save(bag.bank(), bankAt, bankOwner));
 			bankChanged = false;
 		}
 	}
@@ -1752,7 +1678,7 @@ public class PlannerRoutePlugin extends Plugin
 			return;
 		}
 		bankLooked = true;
-		BankMemory m = BankMemory.read(configManager.getRSProfileConfiguration(PlannerRouteConfig.GROUP, BANK), export.owner());
+		BankMemory m = BankMemory.read(configManager.getRSProfileConfiguration(GROUP, BANK), export.owner());
 		if (m != null)
 		{
 			bag.bank(m.items);
@@ -1764,16 +1690,10 @@ public class PlannerRoutePlugin extends Plugin
 		}
 	}
 
-	private boolean bankOnScreen()
-	{
-		Widget open = client.getWidget(InterfaceID.Bankmain.UNIVERSE);
-		return open != null && !open.isHidden();
-	}
-
 	/** Whether the player has just closed the bank, at the line of the route where they are now. */
 	private boolean leavingBank()
 	{
-		if (bankOnScreen())
+		if (onScreen(InterfaceID.Bankmain.UNIVERSE))
 		{
 			bankLine = tracker.position();
 			bankLeft = LEAVING;
@@ -1847,7 +1767,7 @@ public class PlannerRoutePlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
-		if (client.getGameState() == GameState.LOGGED_IN)
+		if (inGame())
 		{
 			ticksIn++;
 			forgetOther();
@@ -1857,12 +1777,12 @@ public class PlannerRoutePlugin extends Plugin
 			}
 			openBank();
 			askForBank();
-			if (bankChanged && !bankOnScreen())
+			if (bankChanged && !onScreen(InterfaceID.Bankmain.UNIVERSE))
 			{
 				saveBank();
 			}
 		}
-		if (tracker == null || client.getGameState() != GameState.LOGGED_IN)
+		if (tracker == null || !inGame())
 		{
 			return;
 		}
@@ -1900,7 +1820,7 @@ public class PlannerRoutePlugin extends Plugin
 		String theirWords = theirWords();
 		StepWatch.Place theirs = watch.place(tracker.route, tracker.position(), theirWords);
 		String saw = lead.paused ? null : watch(facts, theirWords);
-		tracker.guided(questHelper.there() && config.guiding() != PlannerRouteConfig.Guiding.OWN);
+		tracker.guided(guided());
 		tracker.banks(banks);
 		boolean handed = tracker.leftToQuestHelper();
 		// The same question asked of the game itself: which step must Quest Helper be at, by its own conditions?
@@ -1912,7 +1832,7 @@ public class PlannerRoutePlugin extends Plugin
 		{
 			why = "Quest Helper gets this in the quest";
 		}
-		else if (moved && !tracker.proven(tracker.route.lines.get(before), facts))
+		else if (moved && !tracker.proven(tracker.route.line(before), facts))
 		{
 			why = theirLine > before ? (worked.left > Math.max(theirs.line, worked.line) ? "Quest Helper has left this step" : worked.line > theirs.line ? "Quest Helper is past this, by what the game shows" : "Quest Helper is at a later step") : saw != null ? saw : why;
 		}
@@ -1983,7 +1903,7 @@ public class PlannerRoutePlugin extends Plugin
 	}
 
 	/** The numbers that the route in numbersOf reads, see Tracker.numbers. */
-	private java.util.Set<Integer> routeNumbers = Collections.emptySet();
+	private Set<Integer> routeNumbers = Set.of();
 	private Tracker numbersOf;
 	/** For this many ticks after signing in a number that rises is the game still filling in, not the player going on with another quest. */
 	private static final int QUIET = 16;
@@ -2038,12 +1958,12 @@ public class PlannerRoutePlugin extends Plugin
 	/** Once after the looks that follow signing in or a new route: what the game showed to be done, and where it does not tell. */
 	private void introduce(GameFacts facts)
 	{
-		List<String> dark = new java.util.ArrayList<>();
-		for (String name : introduce ? tracker.route.quests : Collections.<String>emptyList())
+		List<String> dark = new ArrayList<>();
+		for (String name : introduce ? tracker.route.quests : List.<String>of())
 		{
 			Guide.Quest q = guide.quest(name);
 			int line = q == null ? -1 : tracker.firstOpen(name);
-			if (line >= 0 && QuestProgress.underWay(q, facts) && !QuestProgress.tells(tracker.route.lines.get(line).step))
+			if (line >= 0 && QuestProgress.underWay(q, facts) && !QuestProgress.tells(tracker.route.line(line).step))
 			{
 				dark.add(name);
 			}
@@ -2075,34 +1995,28 @@ public class PlannerRoutePlugin extends Plugin
 		s.here = facts.here();
 		s.number = line == null || line.quest == null ? 0 : Tracker.number(line, facts);
 		s.carried = byName();
-		s.puttingAway = putAway > 0 || bankOnScreen();
+		s.puttingAway = putAway > 0 || onScreen(InterfaceID.Bankmain.UNIVERSE);
 		putAway = Math.max(0, putAway - 1);
 		String name = words(InterfaceID.ChatLeft.NAME);
 		s.speaker = name;
 		s.options = options();
-		s.talking = name != null || !s.options.isEmpty() || seen(InterfaceID.ChatRight.UNIVERSE) || seen(InterfaceID.Messagebox.UNIVERSE) || seen(InterfaceID.Objectbox.UNIVERSE) || seen(InterfaceID.ObjectboxDouble.UNIVERSE);
-		String why = doing.tick(line, at + 1 < end ? tracker.route.lines.get(at + 1) : null, s);
+		s.talking = name != null || !s.options.isEmpty() || onScreen(InterfaceID.ChatRight.UNIVERSE) || onScreen(InterfaceID.Messagebox.UNIVERSE) || onScreen(InterfaceID.Objectbox.UNIVERSE) || onScreen(InterfaceID.ObjectboxDouble.UNIVERSE);
+		String why = doing.tick(line, at + 1 < end ? tracker.route.line(at + 1) : null, s);
 		// Leaving the quest takes more: Quest Helper would be sent to another one. It has to show something else than before.
 		// Not when it does not tell us its step: then what we see is all there is, as with our own steps.
 		return why != null && lead.helper && lead.told && at + 1 >= end && Objects.equals(theirWords, wordsBefore) ? null : why;
 	}
 
-	private boolean seen(int widget)
-	{
-		Widget w = client.getWidget(widget);
-		return w != null && !w.isHidden();
-	}
-
 	private String words(int widget)
 	{
-		return seen(widget) ? client.getWidget(widget).getText() : null;
+		return onScreen(widget) ? client.getWidget(widget).getText() : null;
 	}
 
 	private List<String> options()
 	{
-		Widget menu = seen(InterfaceID.Chatmenu.OPTIONS) ? client.getWidget(InterfaceID.Chatmenu.OPTIONS) : null;
+		Widget menu = onScreen(InterfaceID.Chatmenu.OPTIONS) ? client.getWidget(InterfaceID.Chatmenu.OPTIONS) : null;
 		Widget[] rows = menu == null ? null : menu.getChildren();
-		return rows == null ? Collections.emptyList() : Arrays.stream(rows).map(w -> w == null || w.getText() == null ? "" : w.getText()).collect(Collectors.toList());
+		return rows == null ? List.of() : Arrays.stream(rows).map(w -> w == null || w.getText() == null ? "" : w.getText()).collect(Collectors.toList());
 	}
 
 	/** What is carried, by name; made again only when it changed. */
@@ -2134,7 +2048,7 @@ public class PlannerRoutePlugin extends Plugin
 	public void onMenuOptionClicked(MenuOptionClicked e)
 	{
 		String option = e.getMenuOption();
-		if (option != null && (option.equals("Drop") || option.equals("Destroy") || option.equals("Release") || option.equals("Empty") || option.startsWith("Deposit")))
+		if (option != null && (List.of("Drop", "Destroy", "Release", "Empty").contains(option) || option.startsWith("Deposit")))
 		{
 			putAway = 5;
 		}
@@ -2194,18 +2108,8 @@ public class PlannerRoutePlugin extends Plugin
 		{
 			return false;
 		}
-		String state;
-		switch (facts.state(q.id))
-		{
-			case FINISHED:
-				state = "finished";
-				break;
-			case IN_PROGRESS:
-				state = "started";
-				break;
-			default:
-				state = "not started";
-		}
+		QuestState now = facts.state(q.id);
+		String state = now == QuestState.FINISHED ? "finished" : now == QuestState.IN_PROGRESS ? "started" : "not started";
 		return !state.equals(questStates.put(name, state));
 	}
 
@@ -2216,13 +2120,9 @@ public class PlannerRoutePlugin extends Plugin
 		sign = StepWatch.Sign.NONE;
 		// The plan stands somewhere else now, and the box shows that at once. Quest Helper is asked at the next tick of the game: only
 		// those count the waiting. Before signing in the same, so that our own steps do not flash up when the game begins.
-		GameFacts facts = client.getGameState() == GameState.LOGGED_IN ? new GameFacts(client, bag) : null;
-		conductor.setup(config.guiding().rule, questHelper.there());
-		conductor.look(wanted(facts), tracker.part());
-		Shown.Lead before = lead;
-		lead = lead(facts);
-		tell(before, lead);
-		refresh(facts == null ? null : facts.here(), true);
+		GameFacts facts = inGame() ? new GameFacts(client, bag) : null;
+		conductorLooks(facts);
+		leadOn(facts);
 	}
 
 	private void savePlace()
@@ -2234,11 +2134,11 @@ public class PlannerRoutePlugin extends Plugin
 		}
 		if (unsaved)
 		{
-			configManager.setConfiguration(PlannerRouteConfig.GROUP, WAITING_PLACE, place);
+			configManager.setConfiguration(GROUP, WAITING_PLACE, place);
 		}
 		else
 		{
-			configManager.setRSProfileConfiguration(PlannerRouteConfig.GROUP, PLACE, place);
+			configManager.setRSProfileConfiguration(GROUP, PLACE, place);
 		}
 		savedPlace = place;
 	}
@@ -2246,9 +2146,11 @@ public class PlannerRoutePlugin extends Plugin
 	private void refresh(Spot here, boolean news)
 	{
 		Line line = tracker.current();
-		boolean in = client.getGameState() == GameState.LOGGED_IN;
+		boolean in = inGame();
 		// Something to buy or pick up comes before the step it is for. Not while the route is paused: then nothing of ours shows.
-		Goal g = line == null || lead.paused || !in ? Goal.STEP : Goal.of(tracker, new GameFacts(client, bag), goal, onScreen(InterfaceID.Shopmain.ITEMS), bankOnScreen(), bankNear(here), seller(tracker.toGetFirst()), seen(tracker.toGetFirst(), here));
+		// One look at the game for everything below: it keeps what it has read.
+		GameFacts facts = in ? new GameFacts(client, bag) : null;
+		Goal g = line == null || lead.paused || !in ? Goal.STEP : Goal.of(tracker, facts, goal, onScreen(InterfaceID.Shopmain.ITEMS), onScreen(InterfaceID.Bankmain.UNIVERSE), bankNear(here), seller(tracker.toGetFirst()), onScreen(tracker.toGetFirst(), here));
 		Shown s = Shown.of(tracker, bag, here, lead, theirStep(line), looking(line));
 		if (s != null)
 		{
@@ -2262,12 +2164,13 @@ public class PlannerRoutePlugin extends Plugin
 			Coins.Say coins = config.coins() && in && !lead.paused ? Coins.of(tracker, bag, BankStretch.of(tracker.route, tracker.position(), banks)).say(bag, atBank(line, here)) : null;
 			s.coins = coins == null ? null : coins.text;
 			s.coinsQuiet = coins != null && coins.quiet;
-			s.staff = in && !lead.paused ? Staff.remind(tracker.route, line, () -> new GameFacts(client, bag)) : null;
+			s.staff = in && !lead.paused ? Staff.remind(tracker.route, line, () -> facts) : null;
 			// "Goblin mail: 2 of 3", for a step that only gathers; also while Quest Helper leads.
-			s.gathered = in && line.kind == Line.Kind.STEP ? Gather.counts(tracker.route, s.until != null ? tracker.route.startOfRun(tracker.position()) : tracker.position(), s.until != null ? tracker.route.endOfRun(tracker.position()) : tracker.position() + 1, new GameFacts(client, bag)) : Collections.<Gather.Count>emptyList();
+			boolean part = s.until != null;
+			s.gathered = in && line.isStep() ? Gather.counts(tracker.route, part ? tracker.route.startOfRun(tracker.position()) : tracker.position(), part ? tracker.route.endOfRun(tracker.position()) : tracker.position() + 1, facts) : List.of();
 			// What the coming lines need that is not with the player. A bank visit brings its own list.
-			s.atBank = bankOnScreen() || Needs.near(banks, here);
-			if (config.bankItems() && in && !lead.paused && line.kind != Line.Kind.BANK)
+			s.atBank = onScreen(InterfaceID.Bankmain.UNIVERSE) || Needs.near(banks, here);
+			if (config.bankItems() && in && !lead.paused && !line.isBank())
 			{
 				s.ahead = Needs.of(tracker, Needs.have(bag), tracker.position(), banks);
 			}
@@ -2279,7 +2182,7 @@ public class PlannerRoutePlugin extends Plugin
 			}
 		}
 		// For a thing that a monster drops: who to kill, and whether one lies on the floor already. Not while Quest Helper marks its own.
-		hunt = s == null || !in || lead.helper || lead.paused || g.kind != Goal.Kind.GET ? null : scene.hunt(g.get, new GameFacts(client, bag), hunt);
+		hunt = s == null || !in || lead.helper || lead.paused || g.kind != Goal.Kind.GET ? null : scene.hunt(g.get, facts, hunt);
 		if (s != null)
 		{
 			// The box speaks of it once the thing to get is the line; the marks are there from the moment the monsters are in sight.
@@ -2290,14 +2193,15 @@ public class PlannerRoutePlugin extends Plugin
 		goal = g;
 		this.here = here;
 		// None while the player does something else, like all our marks.
-		int most = (config.minimap() || config.worldMap()) && !lead.paused ? Math.max(0, Math.min(PlannerRouteConfig.MOST_AHEAD, config.ahead())) : 0;
+		boolean maps = (config.minimap() || config.worldMap()) && !lead.paused;
+		int most = maps ? Math.max(0, Math.min(PlannerRouteConfig.MOST_AHEAD, config.ahead())) : 0;
 		int doing = line == null ? 0 : theirLine(line);
 		// No signs for what comes after something that is still to get.
 		boolean plan = in && line != null && most > 0 && !g.holds;
 		// While Quest Helper guides, the steps inside this part of the quest are its own: the signs are for what comes after it.
 		boolean after = lead.helper && line != null && !looking(line);
-		Line from = !plan ? null : tracker.route.lines.get(after ? tracker.route.endOfRun(tracker.position()) - 1 : doing);
-		boolean begins = in && line != null && !lead.paused && (config.minimap() || config.worldMap());
+		Line from = !plan ? null : tracker.route.line(after ? tracker.route.endOfRun(tracker.position()) - 1 : doing);
+		boolean begins = in && line != null && maps;
 		Ahead steps = plan ? Ahead.of(from, coming(after, doing, most), here, AT_FIGHT) : Ahead.NOTHING;
 		ahead = begins ? steps.from(tracker) : steps;
 		boolean quiet = false;
@@ -2311,7 +2215,7 @@ public class PlannerRoutePlugin extends Plugin
 			{
 				// The thing to get and who sells it, and what else lies here to pick up at this stop. Nothing while it waits in the bank.
 				boolean fetch = g.kind == Goal.Kind.GET;
-				scene.look(fetch ? g.get : null, fetch ? tracker.toGet() : Collections.emptyList());
+				scene.look(fetch ? g.get : null, fetch ? tracker.toGet() : List.of());
 				if (fetch && g.get.seller != null)
 				{
 					scene.sellers(g.get.seller, g.place);
@@ -2319,11 +2223,11 @@ public class PlannerRoutePlugin extends Plugin
 			}
 			else
 			{
-				scene.look(hands || waits ? null : line, hands || line == null ? Collections.emptyList() : tracker.toGet());
+				scene.look(hands || waits ? null : line, hands || line == null ? List.of() : tracker.toGet());
 			}
 			scene.mark(hunt);
 			// Where a quest of the plan starts, while the game lists it as not begun: in blue, from the journey to it on. Also beside Quest Helper's own mark.
-			Line start = line == null || lead.paused ? null : QuestStart.of(tracker, new GameFacts(client, bag));
+			Line start = line == null || lead.paused ? null : QuestStart.of(tracker, facts);
 			starts.look(start, start != null && lead.helper ? questHelper.outline() : -1, start == line && !hands && !g.holds);
 			// Our path is a line in our own colour, and so is Quest Helper's own while the plan is on its quest. Only said to Shortest Path, never saved there.
 			shortestPath.look(config.pathLook() ? config.pathColour() : null, lead.helper && !lead.paused && line != null && questHelper.drawsPaths());
@@ -2371,14 +2275,14 @@ public class PlannerRoutePlugin extends Plugin
 		{
 			// After a path on screen was asked for: that would cancel a question that waits.
 			// No teleports are saved or spent for what comes after something that is still to get.
-			trip.want(here, line == null || g.holds ? Collections.emptyList() : tracker.ahead(doing, LOOK_AHEAD), tracker.route::number);
+			trip.want(here, line == null || g.holds ? List.of() : tracker.ahead(doing, LOOK_AHEAD), tracker.route::number);
 			drawPath();
 			walks.keep(trip.kept());
 			walks.stand(trip.end());
 			// Some more than are on the map, so that the next page has them already.
-			walks.want(!config.path() ? Collections.emptyList() : plan ? Ahead.of(from, coming(after, doing, most + SPARE), here, AT_FIGHT).from(tracker).legs : ahead.legs, here, config.worldMap());
+			walks.want(!config.path() ? List.of() : plan ? Ahead.of(from, coming(after, doing, most + SPARE), here, AT_FIGHT).from(tracker).legs : ahead.legs, here, config.worldMap());
 			tellMarks();
-			lookAhead(line, g, here);
+			lookAhead(line, g, here, facts);
 		}
 		if (different)
 		{
@@ -2388,8 +2292,7 @@ public class PlannerRoutePlugin extends Plugin
 
 	private boolean onScreen(int widget)
 	{
-		Widget w = client.getWidget(widget);
-		return w != null && !w.isHidden();
+		return Windows.open(client, widget) != null;
 	}
 
 	/** Where the nearest bank is, for something to take out of it; null when none is near. Then the box says it, without a path. */
@@ -2400,22 +2303,22 @@ public class PlannerRoutePlugin extends Plugin
 	}
 
 	/** The coins for the marks in the bank: the same count as the sentence in the box. */
-	private final BankList.Source coinsToTake = (t, stretch) -> config.coins() ? Coins.of(t, bag, stretch).takes() : Collections.emptyList();
+	private final BankList.Source coinsToTake = (t, stretch) -> config.coins() ? Coins.of(t, bag, stretch).takes() : List.of();
 
 	/** The items for the marks in the bank: the same list as the sentences in the box and as a bank visit shows. */
-	private final BankList.Source itemsToTake = (t, stretch) -> config.bankItems() ? Needs.of(t, Needs.have(bag), t.position(), banks).takes() : Collections.emptyList();
+	private final BankList.Source itemsToTake = (t, stretch) -> config.bankItems() ? Needs.of(t, Needs.have(bag), t.position(), banks).takes() : List.of();
 
 	/** Standing at a bank, or on the way to a stop where the route banks: the moment to say that the coins are ready. */
 	private boolean atBank(Line line, Spot here)
 	{
-		return bankOnScreen() || (here != null && banks.near(here, BankStretch.NEAR)) || tracker.route.stop(line).bank;
+		return onScreen(InterfaceID.Bankmain.UNIVERSE) || (here != null && banks.near(here, BankStretch.NEAR)) || tracker.route.stop(line).bank;
 	}
 
 	/**
 	 * For something to make or gather that the route gives no place: where the nearest furnace, wheel, person or tree of its kind is in what
 	 * the game shows, or null. Kept while the player stays near it, so that the way does not jump between two of them.
 	 */
-	private Spot seen(Line get, Spot here)
+	private Spot onScreen(Line get, Spot here)
 	{
 		if (get == null || get.spot != null || get.seller == null || here == null)
 		{
@@ -2443,7 +2346,7 @@ public class PlannerRoutePlugin extends Plugin
 	 * is not a way, and no path, arrow or sign is drawn to any of it. Who to travel with comes from the way that Shortest Path tells;
 	 * until it has told, without it, or with its path switched off, from the route's own words for the journey (Rides).
 	 */
-	private void lookAhead(Line line, Goal g, Spot here)
+	private void lookAhead(Line line, Goal g, Spot here, GameFacts facts)
 	{
 		if (line == null || lead.paused)
 		{
@@ -2451,7 +2354,7 @@ public class PlannerRoutePlugin extends Plugin
 			return;
 		}
 		Coming.Ask ask = new Coming.Ask();
-		ask.guided = questHelper.there() && config.guiding() != PlannerRouteConfig.Guiding.OWN;
+		ask.guided = guided();
 		ask.helper = lead.helper;
 		String theirs = theirWords();
 		ask.theirs = theirs == null ? null : StepWatch.key(theirs);
@@ -2460,7 +2363,7 @@ public class PlannerRoutePlugin extends Plugin
 		ask.rides = rides;
 		ask.own = !trip.told();
 		boolean ways = config.path();
-		Coming.Plan plan = Coming.of(tracker, new GameFacts(client, bag), ask, trip.passages(), l -> ways ? walks.passages(l) : null);
+		Coming.Plan plan = Coming.of(tracker, facts, ask, trip.passages(), l -> ways ? walks.passages(l) : null);
 		if (ways)
 		{
 			walks.also(plan.legs, here);
@@ -2491,7 +2394,7 @@ public class PlannerRoutePlugin extends Plugin
 	private Guide.Step theirStep(Line line)
 	{
 		int i = theirPlace(line);
-		return i < 0 ? null : tracker.route.lines.get(i).step;
+		return i < 0 ? null : tracker.route.line(i).step;
 	}
 
 	/** The step inside this part of the quest that the player is at now: Quest Helper's own words when it says them, else ours when we know which it is. */
@@ -2513,7 +2416,7 @@ public class PlannerRoutePlugin extends Plugin
 	{
 		int i = theirPlace(line);
 		String words = theirWords();
-		return Next.dangerous(line) || (i >= 0 ? Next.dangerous(tracker.route.lines.get(i)) : words != null && line.quest != null && line.quest.fight(StepWatch.key(words)));
+		return Next.dangerous(line) || (i >= 0 ? Next.dangerous(tracker.route.line(i)) : words != null && line.quest != null && line.quest.fight(StepWatch.key(words)));
 	}
 
 	/** Where the next steps are counted from: the line that Quest Helper is at, or else the one in the box. */
@@ -2541,7 +2444,7 @@ public class PlannerRoutePlugin extends Plugin
 		Guide.Step step = ours == null || ours.length < 3 || ours[0] != ours[1] ? null : line.quest.step(ours[0]);
 		for (int i = tracker.position(); step != null && i < tracker.route.endOfRun(tracker.position()); i++)
 		{
-			if (tracker.route.lines.get(i).step == step)
+			if (tracker.route.line(i).step == step)
 			{
 				return i;
 			}
@@ -2563,14 +2466,14 @@ public class PlannerRoutePlugin extends Plugin
 		}
 		boolean known = step != null && step.spot() != null;
 		// On the journey to a quest that Quest Helper shows already: to where the quest goes on, also past a further journey.
-		Line end = line.kind == Line.Kind.TRAVEL ? tracker.target() : null;
+		Line end = line.isTravel() ? tracker.target() : null;
 		Spot to = known ? step.spot() : end != null && end.spot != null ? end.spot : tracker.route.spot(line);
 		boolean fight = known ? step.fight : line.fight();
-		if (!known && line.kind == Line.Kind.STEP && !looking(line))
+		if (!known && line.isStep() && !looking(line))
 		{
 			// Our own count of the steps inside a quest is not what leads there. We lead to where this part goes on, and no further once the
 			// player is there or the quest has moved on: from then on the way is Quest Helper's, for the rest of this part.
-			Line part = tracker.route.lines.get(tracker.route.startOfRun(tracker.position()));
+			Line part = tracker.route.line(tracker.route.startOfRun(tracker.position()));
 			if (part != entered)
 			{
 				entered = part;
@@ -2602,7 +2505,7 @@ public class PlannerRoutePlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged e)
 	{
-		if (PlannerRouteConfig.GROUP.equals(e.getGroup()) && !ROUTE.equals(e.getKey()) && !PLACE.equals(e.getKey()) && !BANK.equals(e.getKey()) && !WAITING_ROUTE.equals(e.getKey()) && !WAITING_PLACE.equals(e.getKey()))
+		if (GROUP.equals(e.getGroup()) && !ROUTE.equals(e.getKey()) && !PLACE.equals(e.getKey()) && !BANK.equals(e.getKey()) && !WAITING_ROUTE.equals(e.getKey()) && !WAITING_PLACE.equals(e.getKey()))
 		{
 			pointAgain();
 		}
@@ -2650,14 +2553,14 @@ public class PlannerRoutePlugin extends Plugin
 	/** The route mark for the side bar: icon.png beside this class, drawn for 16 pixels. Without the file, nearly the same mark drawn here. */
 	private static BufferedImage icon()
 	{
-		try (java.io.InputStream in = PlannerRoutePlugin.class.getResourceAsStream("icon.png"))
+		try (InputStream in = PlannerRoutePlugin.class.getResourceAsStream("icon.png"))
 		{
 			if (in != null)
 			{
 				BufferedImage file;
-				synchronized (javax.imageio.ImageIO.class)
+				synchronized (ImageIO.class)
 				{
-					file = javax.imageio.ImageIO.read(in);
+					file = ImageIO.read(in);
 				}
 				if (file != null)
 				{
@@ -2665,13 +2568,13 @@ public class PlannerRoutePlugin extends Plugin
 				}
 			}
 		}
-		catch (java.io.IOException | RuntimeException e)
+		catch (IOException | RuntimeException e)
 		{
 			// the drawn one below
 		}
 		BufferedImage i = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = i.createGraphics();
-		g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		g.setColor(new Color(0x22d3ee));
 		g.setStroke(new BasicStroke(2.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 		g.drawPolyline(new int[]{3, 6, 11, 13}, new int[]{13, 8, 9, 3}, 4);

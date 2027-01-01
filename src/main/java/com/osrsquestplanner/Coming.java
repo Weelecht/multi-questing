@@ -1,13 +1,9 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 
 /**
  * What the player will have to use after the present target, in order: for the thin light grey outlines in the game world, so that one
@@ -19,6 +15,7 @@ import java.util.function.Function;
  * progress number. Of the quest that it shows right now, only what surely comes later counts, and what it may be marking itself at this
  * moment gets no mark of ours.
  */
+@RequiredArgsConstructor
 final class Coming
 {
 	/** So many steps at most, whatever the setting says. */
@@ -29,9 +26,10 @@ final class Coming
 	private static final int NEAR = 120;
 
 	/** What to outline, in the order in which the player comes to it. */
+	@RequiredArgsConstructor
 	static final class Plan
 	{
-		static final Plan NOTHING = new Plan(Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Collections.emptySet(), Collections.emptySet());
+		static final Plan NOTHING = new Plan(List.of(), List.of(), List.of(), Set.of(), Set.of());
 
 		/**
 		 * The door, ladder or ride that is next on the way to the present goal: in the present colour. One, as Shortest Path tells it. Where
@@ -45,15 +43,6 @@ final class Coming
 		/** The people and objects that Quest Helper may be marking right now. Never a mark of ours on one of these. */
 		final Set<Integer> theirPeople;
 		final Set<Integer> theirObjects;
-
-		Plan(List<Mark> now, List<Mark> coming, List<Ahead.Leg> legs, Set<Integer> theirPeople, Set<Integer> theirObjects)
-		{
-			this.now = Collections.unmodifiableList(now);
-			this.coming = Collections.unmodifiableList(coming);
-			this.legs = legs;
-			this.theirPeople = theirPeople;
-			this.theirObjects = theirObjects;
-		}
 
 		/** The numbers of every object that is asked for, so that only those are kept track of. */
 		Set<Integer> objects()
@@ -107,6 +96,7 @@ final class Coming
 	}
 
 	/** One coming line of the route, or one part of a quest that Quest Helper guides, with what to outline for it. */
+	@RequiredArgsConstructor
 	private static final class Entry
 	{
 		/** Where it is, for the walk that leads to it. Null for the rest of the part that the player is in. */
@@ -115,12 +105,6 @@ final class Coming
 		private final List<Mark> marks = new ArrayList<>();
 		/** For a journey: who or what to travel with, by the route's own words. Used where Shortest Path has not told the walk. */
 		private final List<Mark> rides = new ArrayList<>();
-
-		private Entry(Line line, int step)
-		{
-			this.line = line;
-			this.step = step;
-		}
 	}
 
 	private final Tracker t;
@@ -144,14 +128,6 @@ final class Coming
 	/** The quests that the plan has come to, up to the line that is looked at: only the first line of a quest can be its start. */
 	private final Set<Guide.Quest> met = new HashSet<>();
 
-	private Coming(Tracker t, Facts facts, Ask ask)
-	{
-		this.t = t;
-		this.lines = t.route.lines;
-		this.facts = facts;
-		this.ask = ask;
-	}
-
 	/**
 	 * way: what there is to click on the way to the present goal, in order (Trip). walks: what there is to click on a walk between two
 	 * of the coming steps, or null where Shortest Path has not told (Walks); the walks to ask for are in the answer.
@@ -163,7 +139,7 @@ final class Coming
 		{
 			return Plan.NOTHING;
 		}
-		Coming c = new Coming(t, facts, ask);
+		Coming c = new Coming(t, t.route.lines, facts, ask);
 		c.theirs(goal);
 		// In a fight nothing at all is marked in the world, as for the present step (Scene): also not what comes after it.
 		if (goal.fight() || c.fight)
@@ -197,18 +173,11 @@ final class Coming
 				c.now.add(m.present());
 			}
 		}
-		List<Ahead.Leg> legs = Collections.emptyList();
+		List<Ahead.Leg> legs = List.of();
 		if (ask.steps > 0)
 		{
 			Line from = c.entries(goal);
-			List<Line> places = new ArrayList<>();
-			for (Entry e : c.entries)
-			{
-				if (e.line != null)
-				{
-					places.add(e.line);
-				}
-			}
+			List<Line> places = c.entries.stream().map(e -> e.line).filter(Objects::nonNull).collect(Collectors.toList());
 			legs = Ahead.of(from, places, null, 0).legs;
 			c.lay(from, legs, walks);
 		}
@@ -225,9 +194,9 @@ final class Coming
 		// On a journey it shows the quest at the journey's end already, as Tracker.helpers.
 		int at = t.position();
 		int after = t.todo(at + 1);
-		int shown = goal.kind == Line.Kind.TRAVEL && after < lines.size() && lines.get(after).stop == goal.stop ? after : at;
+		int shown = goal.isTravel() && after < lines.size() && lines.get(after).stop == goal.stop ? after : at;
 		Line l = lines.get(shown);
-		if (l.kind != Line.Kind.STEP || l.quest == null || l.quest.things.isEmpty())
+		if (!l.isStep() || l.quest == null || l.quest.things.isEmpty())
 		{
 			return;
 		}
@@ -261,7 +230,7 @@ final class Coming
 		}
 		int i = t.todo(at + 1);
 		// With our own steps, the rest of this part of the quest is ours as well.
-		int own = !ask.helper && goal.kind == Line.Kind.STEP ? t.route.endOfRun(at) : at;
+		int own = !ask.helper && goal.isStep() ? t.route.endOfRun(at) : at;
 		if (ask.helper && guides(goal))
 		{
 			int end = t.route.endOfRun(at);
@@ -339,25 +308,17 @@ final class Coming
 	/** Who or what to travel with on the journey of this line, by the route's own words, as far as it is near the player. */
 	private List<Mark> rides(Line l)
 	{
-		if (ask.rides == null || l.kind != Line.Kind.TRAVEL)
+		if (ask.rides == null || !l.isTravel())
 		{
-			return Collections.emptyList();
+			return List.of();
 		}
-		List<Mark> out = new ArrayList<>();
-		for (Rides.Board b : ask.rides.boards(t.route.stop(l).travel, l.spot))
-		{
-			if (here == null || b.at.distance(here) <= NEAR)
-			{
-				out.add(Mark.board(b));
-			}
-		}
-		return out;
+		return ask.rides.boards(t.route.stop(l).travel, l.spot).stream().filter(b -> here == null || b.at.distance(here) <= NEAR).map(Mark::board).collect(Collectors.toList());
 	}
 
 	/** Whether Quest Helper guides this line, so that the steps inside its part of the quest are Quest Helper's and not ours. */
 	private boolean guides(Line l)
 	{
-		return ask.guided && l.kind == Line.Kind.STEP && l.quest != null && !l.helpers.isEmpty();
+		return ask.guided && l.isStep() && l.quest != null && !l.helpers.isEmpty();
 	}
 
 	/**
@@ -501,7 +462,7 @@ final class Coming
 	static List<Mark> marks(Route route, Line l)
 	{
 		List<Mark> out = new ArrayList<>();
-		if (l.kind == Line.Kind.PICKUP)
+		if (l.isPickup())
 		{
 			RouteFile.Pickup p = pickup(route, l);
 			if (l.seller != null)
@@ -523,7 +484,7 @@ final class Coming
 			return out;
 		}
 		Guide.Step s = l.step;
-		if (l.kind != Line.Kind.STEP || s == null || s.fight)
+		if (!l.isStep() || s == null || s.fight)
 		{
 			return out;
 		}

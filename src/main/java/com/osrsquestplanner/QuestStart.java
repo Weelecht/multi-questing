@@ -34,7 +34,7 @@ final class QuestStart
 			{
 				return null;
 			}
-			if (l.kind == Line.Kind.STEP)
+			if (l.isStep())
 			{
 				return starts(l, facts) ? l : null;
 			}
@@ -46,7 +46,7 @@ final class QuestStart
 	static boolean starts(Line l, Facts facts)
 	{
 		Guide.Quest q = l.quest;
-		if (l.kind != Line.Kind.STEP || q == null || q.id == null || l.step == null || l.fight())
+		if (!l.isStep() || q == null || q.id == null || l.step == null || l.fight())
 		{
 			return false;
 		}

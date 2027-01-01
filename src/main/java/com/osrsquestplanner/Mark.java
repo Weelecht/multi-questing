@@ -1,11 +1,14 @@
 package com.osrsquestplanner;
 
+import com.google.common.primitives.Ints;
 import java.awt.Color;
+import lombok.RequiredArgsConstructor;
 
 /**
  * One thing to outline in the game world: a person, an object, an item on the ground, a tile, or a door, ladder, boat or other ride on the way.
  * Only what to look for; Marks finds it around the player and SceneOverlay draws it. No RuneLite in here.
  */
+@RequiredArgsConstructor
 final class Mark
 {
 	enum Kind
@@ -48,52 +51,37 @@ final class Mark
 	/** It is where a quest starts that the game lists as not begun: "Start: Rune Mysteries". Blue instead of grey. Else null. */
 	final String start;
 
-	private Mark(Kind kind, int[] ids, String name, Spot spot, int around, boolean now, boolean warn, int step, String label)
+	private Mark(Kind kind, int[] ids, String name, Spot spot, int around)
 	{
-		this(kind, ids, name, spot, around, now, warn, step, label, null, null);
-	}
-
-	private Mark(Kind kind, int[] ids, String name, Spot spot, int around, boolean now, boolean warn, int step, String label, String ride, String start)
-	{
-		this.ride = ride;
-		this.start = start;
-		this.kind = kind;
-		this.ids = ids == null ? NONE : ids;
-		this.name = name;
-		this.spot = spot;
-		this.around = around;
-		this.now = now;
-		this.warn = warn;
-		this.step = step;
-		this.label = label;
+		this(kind, ids == null ? NONE : ids, name, spot, around, false, false, 0, null, null, null);
 	}
 
 	/** By its numbers wherever it walks, and by its name near the place. */
 	static Mark person(int[] ids, String name, Spot spot)
 	{
-		return new Mark(Kind.PERSON, ids, name, spot, 0, false, false, 0, null);
+		return new Mark(Kind.PERSON, ids, name, spot, 0);
 	}
 
 	/** By its numbers, but only near the place: a shop keeper has namesakes in every town. */
 	static Mark personAt(int[] ids, Spot spot, int around)
 	{
-		return new Mark(Kind.PERSON, ids, null, spot, spot == null ? 0 : around, false, false, 0, null);
+		return new Mark(Kind.PERSON, ids, null, spot, spot == null ? 0 : around);
 	}
 
 	/** spot: null for an object that can stand in several places. */
 	static Mark object(int[] ids, Spot spot)
 	{
-		return new Mark(Kind.OBJECT, ids, null, spot, spot == null ? 0 : AROUND_OBJECT, false, false, 0, null);
+		return new Mark(Kind.OBJECT, ids, null, spot, spot == null ? 0 : AROUND_OBJECT);
 	}
 
 	static Mark item(int[] ids)
 	{
-		return new Mark(Kind.ITEM, ids, null, null, 0, false, false, 0, null);
+		return new Mark(Kind.ITEM, ids, null, null, 0);
 	}
 
 	static Mark place(Spot spot)
 	{
-		return new Mark(Kind.PLACE, NONE, null, spot, 0, false, false, 0, null);
+		return new Mark(Kind.PLACE, NONE, null, spot, 0);
 	}
 
 	static Mark passage(Passage p)
@@ -127,13 +115,6 @@ final class Mark
 
 	boolean has(int id)
 	{
-		for (int i : ids)
-		{
-			if (i == id)
-			{
-				return true;
-			}
-		}
-		return false;
+		return Ints.contains(ids, id);
 	}
 }

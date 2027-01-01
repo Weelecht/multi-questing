@@ -1,12 +1,11 @@
 package com.osrsquestplanner;
 
-import java.util.Collection;
-import java.util.Collections;
-import java.util.EnumSet;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 
 /** The two free teleports that have to wait after each use. The game keeps the minute of the last one, for all places of a kind together. */
+@RequiredArgsConstructor
 enum Cooldown
 {
 	HOME("Home teleport", "Home Teleport", 892, 30, "useTeleportationSpellsHome"),
@@ -22,15 +21,6 @@ enum Cooldown
 	final int minutes;
 	/** Shortest Path's setting for it. */
 	private final String setting;
-
-	Cooldown(String label, String words, int varp, int minutes, String setting)
-	{
-		this.setting = setting;
-		this.label = label;
-		this.words = words;
-		this.varp = varp;
-		this.minutes = minutes;
-	}
 
 	/** The one that this teleport belongs to, or null when it does not have to wait. */
 	static Cooldown of(String teleport)

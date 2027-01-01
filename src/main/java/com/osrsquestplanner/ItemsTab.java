@@ -1,36 +1,17 @@
 package com.osrsquestplanner;
 
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Component;
-import java.awt.Cursor;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.Rectangle;
-import java.awt.RenderingHints;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import static com.osrsquestplanner.Colours.*;
+import static com.osrsquestplanner.Parts.*;
+
+import java.awt.*;
+import java.awt.event.*;
 import java.awt.image.BufferedImage;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashSet;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
-import java.util.Set;
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JComponent;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.JTextArea;
-import javax.swing.text.View;
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
-import net.runelite.client.ui.PluginPanel;
+import java.util.stream.Collectors;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import net.runelite.client.ui.*;
 import net.runelite.client.util.AsyncBufferedImage;
 
 /**
@@ -58,11 +39,6 @@ final class ItemsTab
 	private static final int WIDE = PluginPanel.PANEL_WIDTH - 12;
 	private static final int ICON_W = 27;
 	private static final int ICON_H = 24;
-	private static final Color GOOD = new Color(110, 220, 120);
-	private static final Color BANK = new Color(240, 220, 100);
-	private static final Color WARN = new Color(255, 190, 90);
-	private static final Color BAD = new Color(255, 110, 100);
-	private static final Color HEADING = new Color(230, 200, 120);
 	private static final Color QUIET = ColorScheme.LIGHT_GRAY_COLOR;
 
 	Icons icons;
@@ -83,32 +59,32 @@ final class ItemsTab
 		content.add(gap(4));
 		if (s == null)
 		{
-			content.add(text("Nothing to say about your items at this moment: log in, or switch \"Items to put away\" on in the settings.", QUIET));
+			content.add(text("Nothing to say about your items at this moment: log in, or switch \"Items to put away\" on in the settings.", QUIET, WIDE));
 			return;
 		}
 		Room room = s.room;
 		if (room.free >= 0)
 		{
 			boolean little = room.peak > room.free;
-			content.add(text("Free places: " + room.free + " of " + Room.PLACES + "." + (room.keep() == null ? "" : " " + room.keep() + "."), little ? WARN : Color.WHITE));
+			content.add(text("Free places: " + room.free + " of " + Room.PLACES + "." + (room.keep() == null ? "" : " " + room.keep() + "."), little ? WARN : Color.WHITE, WIDE));
 		}
 		else if (room.keep() != null)
 		{
-			content.add(text(room.keep() + ".", Color.WHITE));
+			content.add(text(room.keep() + ".", Color.WHITE, WIDE));
 		}
 		for (String warn : new String[]{room.split(), room.tight(), room.foodWords()})
 		{
 			if (warn != null)
 			{
-				content.add(text(warn, BAD));
+				content.add(text(warn, BAD, WIDE));
 			}
 		}
 		String gear = gear(s);
 		if (gear != null)
 		{
-			content.add(text(gear, QUIET));
+			content.add(text(gear, QUIET, WIDE));
 		}
-		content.add(text(s.atBank ? "At a bank: what can go is framed in orange in your pack." : "Orange frames show at a bank what can go.", QUIET));
+		content.add(text(s.atBank ? "At a bank: what can go is framed in orange in your pack." : "Orange frames show at a bank what can go.", QUIET, WIDE));
 		content.add(gap(4));
 		int shown = 0;
 		shown += group(content, NOW, s.of(Stock.Kind.NOW), words, again);
@@ -120,7 +96,7 @@ final class ItemsTab
 		shown += group(content, BANKED, s.banked(), words, again);
 		if (shown == 0)
 		{
-			content.add(text(words.isEmpty() ? "You carry nothing, and the route needs nothing from the bank." : "Nothing found.", QUIET));
+			content.add(text(words.isEmpty() ? "You carry nothing, and the route needs nothing from the bank." : "Nothing found.", QUIET, WIDE));
 		}
 	}
 
@@ -146,14 +122,7 @@ final class ItemsTab
 
 	private int group(JPanel content, String title, List<Stock.Row> rows, String words, Runnable again)
 	{
-		List<Stock.Row> found = new ArrayList<>();
-		for (Stock.Row r : rows)
-		{
-			if (words.isEmpty() || (r.label() + " " + r.when() + " " + r.state() + " " + title).toLowerCase(Locale.ENGLISH).contains(words))
-			{
-				found.add(r);
-			}
-		}
+		List<Stock.Row> found = rows.stream().filter(r -> (r.label() + " " + r.when() + " " + r.state() + " " + title).toLowerCase(Locale.ENGLISH).contains(words)).collect(Collectors.toList());
 		if (found.isEmpty())
 		{
 			return 0;
@@ -231,7 +200,7 @@ final class ItemsTab
 		};
 		p.setOpaque(true);
 		p.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		p.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
+		p.setBorder(new EmptyBorder(2, 4, 2, 4));
 		p.setAlignmentX(Component.LEFT_ALIGNMENT);
 		int n = r.with() ? r.worn + r.pack + r.notes : r.bank;
 		BufferedImage image = icons == null || r.members.isEmpty() ? null : icons.of(r.members.get(0), Math.max(1, n), n > 1);
@@ -242,12 +211,8 @@ final class ItemsTab
 		}
 		p.add(picture, BorderLayout.WEST);
 		int room = WIDE - 8 - ICON_W - 4;
-		JPanel words = new JPanel();
-		words.setLayout(new BoxLayout(words, BoxLayout.Y_AXIS));
-		words.setOpaque(false);
-		JPanel first = new JPanel(new BorderLayout(4, 0));
-		first.setOpaque(false);
-		first.setAlignmentX(Component.LEFT_ALIGNMENT);
+		JPanel words = column();
+		JPanel first = panel(new BorderLayout(4, 0));
 		JLabel state = label(r.state(), colour(r), room / 2);
 		first.add(label(r.label(), Color.WHITE, room - state.getPreferredSize().width - 4), BorderLayout.CENTER);
 		first.add(state, BorderLayout.EAST);
@@ -285,84 +250,5 @@ final class ItemsTab
 				g.drawImage(image, 0, (getHeight() - ICON_H) / 2, ICON_W, ICON_H, null);
 			}
 		}
-	}
-
-	private static Component gap(int height)
-	{
-		return Box.createRigidArea(new Dimension(0, height));
-	}
-
-	/** One line: what does not fit ends in three dots. Never reads the words as HTML: they can come from the clipboard. */
-	private static JLabel label(String words, Color colour, int most)
-	{
-		JLabel l = new JLabel()
-		{
-			@Override
-			public Dimension getPreferredSize()
-			{
-				Dimension d = super.getPreferredSize();
-				return new Dimension(Math.min(d.width, Math.max(10, most)), d.height);
-			}
-
-			@Override
-			public Dimension getMinimumSize()
-			{
-				return new Dimension(0, super.getPreferredSize().height);
-			}
-
-			@Override
-			public Dimension getMaximumSize()
-			{
-				return getPreferredSize();
-			}
-		};
-		l.putClientProperty("html.disable", Boolean.TRUE);
-		l.setText(words);
-		l.setForeground(colour);
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setAlignmentX(Component.LEFT_ALIGNMENT);
-		return l;
-	}
-
-	/** Plain text that wraps, as tall as its words need. */
-	private static JTextArea text(String words, Color colour)
-	{
-		JTextArea t = new JTextArea(words)
-		{
-			@Override
-			public Dimension getPreferredSize()
-			{
-				View v = getUI().getRootView(this);
-				v.setSize(WIDE, Integer.MAX_VALUE);
-				return new Dimension(WIDE, (int) Math.ceil(v.getPreferredSpan(View.Y_AXIS)) + getInsets().top + getInsets().bottom);
-			}
-
-			@Override
-			public Dimension getMinimumSize()
-			{
-				return getPreferredSize();
-			}
-
-			@Override
-			public Dimension getMaximumSize()
-			{
-				return getPreferredSize();
-			}
-
-			@Override
-			public void scrollRectToVisible(Rectangle caret)
-			{
-			}
-		};
-		t.setLineWrap(true);
-		t.setWrapStyleWord(true);
-		t.setEditable(false);
-		t.setFocusable(false);
-		t.setOpaque(false);
-		t.setBorder(null);
-		t.setForeground(colour);
-		t.setFont(FontManager.getRunescapeSmallFont().deriveFont(Font.PLAIN));
-		t.setAlignmentX(Component.LEFT_ALIGNMENT);
-		return t;
 	}
 }

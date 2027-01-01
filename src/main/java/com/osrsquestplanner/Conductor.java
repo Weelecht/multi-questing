@@ -1,8 +1,8 @@
 package com.osrsquestplanner;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Objects;
+import java.util.*;
+import lombok.Getter;
+import lombok.experimental.Accessors;
 
 /**
  * Decides who guides the player inside a quest, and which quest the Quest Helper plugin should show. No RuneLite in here.
@@ -24,6 +24,7 @@ import java.util.Objects;
  * The Switch button is the player's own way to the quest of the plan: press() asks at once. It draws the eye (flash) while Quest Helper is
  * not known to be on that quest. Where Quest Helper never says what it shows, the press counts as "it is open there".
  */
+@Accessors(fluent = true)
 class Conductor
 {
 	/** Who guides inside a quest. */
@@ -67,7 +68,11 @@ class Conductor
 	private boolean there;
 	/** We asked twice and it never said a word: it cannot be told which quest to show. Over as soon as it says anything. */
 	private boolean deaf;
+	/** Whether Quest Helper has said anything at all. The one on the Plugin Hub never does. */
+	@Getter
 	private boolean heard;
+	/** The helper that Quest Helper showed last, or null. */
+	@Getter
 	private String selected;
 	private String asked;
 	/** The quest we asked for last, how often since it last changed, and for how many ticks. */
@@ -84,9 +89,12 @@ class Conductor
 	private String old;
 	private boolean got;
 	/** The player pressed "Pause the route": Quest Helper is left alone and nothing of ours shows, until they go on. */
+	@Getter
 	private boolean paused;
 	/** The player looks at another quest in Quest Helper, picked by their own hand, and which one. */
 	private boolean aside;
+	/** The quest that the player looks at, or looked at last. */
+	@Getter
 	private String chosen;
 	/** Where the plan stood when that look began, and whether the player is doing that quest: it has moved on since. */
 	private Object asideAt;
@@ -121,6 +129,7 @@ class Conductor
 	/** The quest that we asked it to close: when it closes, that is our doing and not the player's. */
 	private String stopped;
 	/** For a Quest Helper that cannot be told: the quest to close there by hand, for how many more ticks, and whether that was said for this change. */
+	@Getter
 	private String toClose;
 	private int closeFor;
 	private boolean told;
@@ -437,12 +446,6 @@ class Conductor
 		return closing;
 	}
 
-	/** For a Quest Helper that cannot be told: the quest to close there by hand because the plan does not need it now, or null. Said once, for a short while. */
-	String toClose()
-	{
-		return toClose;
-	}
-
 	/** The game says that a quest began. Quest Helper may open that quest by itself now, if it has none open: its "Auto start helper". */
 	void began()
 	{
@@ -605,22 +608,10 @@ class Conductor
 		}
 	}
 
-	/** The helper that Quest Helper showed last, or null. */
-	String selected()
-	{
-		return selected;
-	}
-
 	/** It told us that it shows the quest of the current line. */
 	boolean shows()
 	{
 		return selected != null && wanted.contains(selected);
-	}
-
-	/** Whether Quest Helper has said anything at all. The one on the Plugin Hub never does. */
-	boolean heard()
-	{
-		return heard;
 	}
 
 	/**
@@ -687,21 +678,9 @@ class Conductor
 		return guiding == Guiding.OWN || paused ? null : !there ? NOT_THERE : wanted.isEmpty() ? NO_GUIDE : null;
 	}
 
-	/** The player paused the route, see pause(). With or without Quest Helper. */
-	boolean paused()
-	{
-		return paused;
-	}
-
 	/** The player looks at another quest in Quest Helper, picked there by their own hand: chosen() says which. The route goes on. */
 	boolean aside()
 	{
 		return aside && there && guiding != Guiding.OWN && !paused;
-	}
-
-	/** The quest that the player looks at, or looked at last. */
-	String chosen()
-	{
-		return chosen;
 	}
 }

@@ -1,6 +1,7 @@
 package com.osrsquestplanner;
 
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Keeps our line and Quest Helper's step side by side. Which step Quest Helper shows is worked out from the game with its own conditions
@@ -11,12 +12,14 @@ import java.util.Set;
  * the step that Quest Helper would show with the thing in the pack has to lie past the same line, by Quest Helper's own order.
  * And nothing counts before it has stayed the same for a moment, longer when a fight would be left behind.
  */
+@RequiredArgsConstructor
 class HelperWatch
 {
 	static final int STEADY = StepWatch.STEADY;
 	static final int CERTAIN = StepWatch.CERTAIN;
 
 	/** What one look gave. */
+	@RequiredArgsConstructor
 	static class Look
 	{
 		static final Look UNKNOWN = new Look(-1, -1, false, 0, -1, null);
@@ -34,16 +37,6 @@ class HelperWatch
 		final String key;
 		/** Index of the line the player is at least at, since Quest Helper left the step before it: never past this part of the quest. -1: no news. */
 		int left = -1;
-
-		Look(int line, int exact, boolean probably, int possible, int theirs, String key)
-		{
-			this.theirs = theirs;
-			this.key = key;
-			this.line = line;
-			this.exact = exact;
-			this.probably = probably;
-			this.possible = possible;
-		}
 	}
 
 	final HelperSteps steps;
@@ -59,11 +52,6 @@ class HelperWatch
 	private int was;
 	private int wasTheirs;
 	private String wasQuest;
-
-	HelperWatch(HelperSteps steps)
-	{
-		this.steps = steps;
-	}
 
 	/**
 	 * Once a tick. at: our line. told: the step that the developer client's bridge names (HelperSteps.Quest.walk decides whether it
@@ -97,14 +85,14 @@ class HelperWatch
 	{
 		theirsFor = now.theirs == theirs ? theirsFor + 1 : 0;
 		theirs = now.theirs;
-		Line l = at >= 0 && at < route.lines.size() ? route.lines.get(at) : null;
+		Line l = at >= 0 && at < route.lines.size() ? route.line(at) : null;
 		if (l == null || l.step == null || l.quest == null || theirs < 0 || theirsFor < STEADY)
 		{
 			return -1;
 		}
 		if (exactly >= 0)
 		{
-			was = route.lines.get(exactly).step.n;
+			was = route.line(exactly).step.n;
 			wasTheirs = theirs;
 			wasQuest = l.quest.name;
 			return -1;
@@ -117,7 +105,7 @@ class HelperWatch
 		int line = -1;
 		for (int i = at; to > 0 && i < end; i++)
 		{
-			if (route.lines.get(i).step != null && route.lines.get(i).step.n >= to)
+			if (route.line(i).step != null && route.line(i).step.n >= to)
 			{
 				line = i;
 				break;
@@ -170,8 +158,8 @@ class HelperWatch
 	/** What this moment says by itself. */
 	Look now(Route route, int at, Facts facts, int told)
 	{
-		Line l = at >= 0 && at < route.lines.size() ? route.lines.get(at) : null;
-		HelperSteps.Quest q = steps == null || l == null || l.kind != Line.Kind.STEP || l.quest == null || l.step == null ? null : steps.quest(l.quest.name);
+		Line l = at >= 0 && at < route.lines.size() ? route.line(at) : null;
+		HelperSteps.Quest q = steps == null || l == null || !l.isStep() || l.quest == null || l.step == null ? null : steps.quest(l.quest.name);
 		if (q == null)
 		{
 			return Look.UNKNOWN;
@@ -227,7 +215,7 @@ class HelperWatch
 		int exact = -1;
 		for (int i = end - 1; i >= start; i--)
 		{
-			Guide.Step s = route.lines.get(i).step;
+			Guide.Step s = route.line(i).step;
 			if (s == null)
 			{
 				continue;

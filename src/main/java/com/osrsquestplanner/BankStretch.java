@@ -1,12 +1,13 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The part of the route from the line in the box up to the next stop with a bank: what is needed in it has to leave the bank now.
  * A stop has a bank when the route marks it (the planner's own bank visits), or in a route without any mark when a bank is close to it.
  */
+@RequiredArgsConstructor
 final class BankStretch
 {
 	/** Never further ahead than this: nobody packs for the whole route. */
@@ -21,13 +22,6 @@ final class BankStretch
 	/** The stop with the next bank, counted from 0, or -1 when none is in sight. */
 	final int bankStop;
 
-	BankStretch(int from, int end, int bankStop)
-	{
-		this.from = from;
-		this.end = end;
-		this.bankStop = bankStop;
-	}
-
 	/** position: the line the player is at, as Tracker.position() gives it. The stop that the player is at does not end the stretch. */
 	static BankStretch of(Route route, int position, Banks banks)
 	{
@@ -35,7 +29,7 @@ final class BankStretch
 		{
 			return new BankStretch(Math.max(0, position), Math.max(0, position) - 1, -1);
 		}
-		int here = route.lines.get(position).stop;
+		int here = route.line(position).stop;
 		boolean marked = route.file.stops.stream().anyMatch(s -> s.bank);
 		int last = Math.min(route.stops() - 1, here + MOST_STOPS);
 		if (route.bankSteps())
@@ -45,9 +39,9 @@ final class BankStretch
 			int end = route.endLine(last) - 1;
 			for (int i = position + 1; i <= end; i++)
 			{
-				if (route.lines.get(i).kind == Line.Kind.BANK && !route.lines.get(i).bank.box)
+				if (route.line(i).isBank() && !route.line(i).bank.box)
 				{
-					return new BankStretch(position, i - 1, route.lines.get(i).stop);
+					return new BankStretch(position, i - 1, route.line(i).stop);
 				}
 			}
 			return new BankStretch(position, Math.max(position, end), -1);
@@ -73,9 +67,9 @@ final class BankStretch
 		List<RouteFile.Stop> out = new ArrayList<>();
 		for (int i = from; i <= end && i < route.lines.size(); i++)
 		{
-			Line l = route.lines.get(i);
+			Line l = route.line(i);
 			boolean first = i == route.firstLine(l.stop);
-			if (first && (i > from || l.kind == Line.Kind.TRAVEL))
+			if (first && (i > from || l.isTravel()))
 			{
 				out.add(route.stop(l));
 			}

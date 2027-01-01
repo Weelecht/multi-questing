@@ -1,29 +1,23 @@
 package com.osrsquestplanner;
 
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.FontMetrics;
-import java.awt.Graphics2D;
-import java.awt.Rectangle;
-import java.util.ArrayList;
+import static com.osrsquestplanner.Colours.*;
+
+import java.awt.*;
+import java.util.*;
 import java.util.List;
 import java.util.function.Predicate;
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import javax.inject.*;
 import net.runelite.api.Client;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.ui.FontManager;
-import net.runelite.client.ui.overlay.Overlay;
-import net.runelite.client.ui.overlay.OverlayLayer;
-import net.runelite.client.ui.overlay.OverlayPosition;
+import net.runelite.client.ui.overlay.*;
 
 /** Beside the open bank: what is still to take along but lies in another tab or further down, by name. We never scroll or change the tab ourselves. */
 @Singleton
 class BankNote extends Overlay
 {
 	static final int MOST = 8;
-	private static final Color GROUND = new Color(0, 0, 0, 170);
 
 	private final BankList list;
 	private final BankOverlay marks;
@@ -42,17 +36,12 @@ class BankNote extends Overlay
 	@Override
 	public Dimension render(Graphics2D g)
 	{
-		Widget bank = client.getWidget(InterfaceID.Bankmain.UNIVERSE);
-		if (bank == null || bank.isHidden())
+		Widget bank = Windows.open(client, InterfaceID.Bankmain.UNIVERSE);
+		List<String> lines = bank == null ? List.of() : lines(list.rows(), marks::shown);
+		if (!lines.isEmpty())
 		{
-			return null;
+			draw(g, lines, bank.getBounds(), client.getCanvasWidth(), client.getCanvasHeight());
 		}
-		List<String> lines = lines(list.rows(), marks::shown);
-		if (lines.isEmpty())
-		{
-			return null;
-		}
-		draw(g, lines, bank.getBounds(), client.getCanvasWidth(), client.getCanvasHeight());
 		return null;
 	}
 
@@ -85,29 +74,49 @@ class BankNote extends Overlay
 		return out;
 	}
 
-	/** To the right of the bank, else to its left, else on its upper edge. */
 	static Rectangle draw(Graphics2D g, List<String> lines, Rectangle bank, int canvasWidth, int canvasHeight)
+	{
+		return draw(g, lines, box(g, lines, bank, canvasWidth, canvasHeight), BankOverlay.COLOUR);
+	}
+
+	/** Where these lines go: to the right of the bank, else to its left, else on its upper edge. */
+	static Rectangle box(Graphics2D g, List<String> lines, Rectangle bank, int canvasWidth, int canvasHeight)
+	{
+		Rectangle at = size(g, lines);
+		int right = bank.x + bank.width + 4;
+		int left = bank.x - 4 - at.width;
+		at.setLocation(right + at.width <= canvasWidth ? right : left >= 0 ? left : bank.x + 4, Math.max(0, Math.min(bank.y + 40, canvasHeight - at.height)));
+		return at;
+	}
+
+	/** How large these lines are together. */
+	static Rectangle size(Graphics2D g, List<String> lines)
 	{
 		g.setFont(FontManager.getRunescapeSmallFont());
 		FontMetrics m = g.getFontMetrics();
-		int w = 0;
-		for (String l : lines)
-		{
-			w = Math.max(w, m.stringWidth(l));
-		}
-		w += 8;
-		int h = lines.size() * m.getHeight() + 6;
-		int x = bank.x + bank.width + 4 + w <= canvasWidth ? bank.x + bank.width + 4 : bank.x - 4 - w >= 0 ? bank.x - 4 - w : bank.x + 4;
-		int y = Math.max(0, Math.min(bank.y + 40, canvasHeight - h));
+		return new Rectangle(lines.stream().mapToInt(l -> m.stringWidth(words(l))).max().orElse(0) + 8, lines.size() * m.getHeight() + 6);
+	}
+
+	/** Without the "!" that a line that warns begins with. */
+	private static String words(String line)
+	{
+		return line.startsWith("!") ? line.substring(1) : line;
+	}
+
+	/** The lines on a dark ground with a frame. The first one is the heading, and a line that warns is red. */
+	static Rectangle draw(Graphics2D g, List<String> lines, Rectangle at, Color colour)
+	{
 		g.setColor(GROUND);
-		g.fillRect(x, y, w, h);
-		g.setColor(BankOverlay.COLOUR);
-		g.drawRect(x, y, w - 1, h - 1);
+		g.fill(at);
+		g.setColor(colour);
+		g.drawRect(at.x, at.y, at.width - 1, at.height - 1);
+		FontMetrics m = g.getFontMetrics();
 		for (int i = 0; i < lines.size(); i++)
 		{
-			g.setColor(i == 0 ? BankOverlay.COLOUR : Color.WHITE);
-			g.drawString(lines.get(i), x + 4, y + 3 + m.getAscent() + i * m.getHeight());
+			String l = lines.get(i);
+			g.setColor(l.startsWith("!") ? BAD : i == 0 ? colour : Color.WHITE);
+			g.drawString(words(l), at.x + 4, at.y + 3 + m.getAscent() + i * m.getHeight());
 		}
-		return new Rectangle(x, y, w, h);
+		return at;
 	}
 }

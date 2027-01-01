@@ -1,49 +1,14 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import javax.inject.*;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.Client;
-import net.runelite.api.GameObject;
-import net.runelite.api.GameState;
-import net.runelite.api.ItemLayer;
-import net.runelite.api.NPC;
-import net.runelite.api.NPCComposition;
-import net.runelite.api.ObjectComposition;
-import net.runelite.api.Point;
-import net.runelite.api.Tile;
-import net.runelite.api.TileItem;
-import net.runelite.api.TileObject;
-import net.runelite.api.WorldView;
-import net.runelite.api.coords.LocalPoint;
-import net.runelite.api.coords.WorldPoint;
-import net.runelite.api.events.DecorativeObjectDespawned;
-import net.runelite.api.events.DecorativeObjectSpawned;
-import net.runelite.api.events.GameObjectDespawned;
-import net.runelite.api.events.GameObjectSpawned;
-import net.runelite.api.events.GameStateChanged;
-import net.runelite.api.events.GroundObjectDespawned;
-import net.runelite.api.events.GroundObjectSpawned;
-import net.runelite.api.events.ItemDespawned;
-import net.runelite.api.events.ItemSpawned;
-import net.runelite.api.events.NpcDespawned;
-import net.runelite.api.events.NpcSpawned;
-import net.runelite.api.events.WallObjectDespawned;
-import net.runelite.api.events.WallObjectSpawned;
-import net.runelite.client.eventbus.EventBus;
-import net.runelite.client.eventbus.Subscribe;
+import net.runelite.api.*;
+import net.runelite.api.coords.*;
+import net.runelite.api.events.*;
+import net.runelite.client.eventbus.*;
 
 /**
  * Finds around the player what Coming asks for: the door or ladder that is next on the way, and the things of the steps after this one.
@@ -55,6 +20,7 @@ import net.runelite.client.eventbus.Subscribe;
  */
 @Slf4j
 @Singleton // the plugin looks, and the overlay draws what it found
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 class Marks
 {
 	/** So many light grey outlines at once, so that a town does not fill up. */
@@ -66,6 +32,7 @@ class Marks
 	private static final int TELL = 1000;
 
 	/** One thing that was found, with the mark it is for. */
+	@RequiredArgsConstructor
 	static final class Seen
 	{
 		final Mark mark;
@@ -77,17 +44,6 @@ class Marks
 		/** Tiles from the player, or for a door or ladder from where Shortest Path says to stand. */
 		private final int far;
 
-		private Seen(Mark mark, NPC person, TileObject object, ItemLayer layer, TileItem item, LocalPoint place, int far)
-		{
-			this.mark = mark;
-			this.person = person;
-			this.object = object;
-			this.layer = layer;
-			this.item = item;
-			this.place = place;
-			this.far = far;
-		}
-
 		private Object thing()
 		{
 			return person != null ? person : object != null ? object : item;
@@ -95,6 +51,7 @@ class Marks
 	}
 
 	/** An object that one of the marks may be about, with the tiles it stands on. */
+	@RequiredArgsConstructor
 	private static final class Kept
 	{
 		private final TileObject o;
@@ -104,16 +61,6 @@ class Marks
 		private final int y1;
 		private final int plane;
 
-		private Kept(TileObject o, int x0, int y0, int x1, int y1, int plane)
-		{
-			this.o = o;
-			this.x0 = x0;
-			this.y0 = y0;
-			this.x1 = x1;
-			this.y1 = y1;
-			this.plane = plane;
-		}
-
 		private int far(Spot s)
 		{
 			return Math.max(s.x < x0 ? x0 - s.x : s.x > x1 ? s.x - x1 : 0, s.y < y0 ? y0 - s.y : s.y > y1 ? s.y - y1 : 0);
@@ -121,20 +68,13 @@ class Marks
 	}
 
 	/** A person near the player, looked at once a tick. */
+	@RequiredArgsConstructor
 	private static final class Near
 	{
 		private final NPC n;
 		private final int id;
 		private final int shown;
 		private final Spot at;
-
-		private Near(NPC n, int id, int shown, Spot at)
-		{
-			this.n = n;
-			this.id = id;
-			this.shown = shown;
-			this.at = at;
-		}
 
 		private boolean is(Mark m)
 		{
@@ -160,10 +100,10 @@ class Marks
 	/** The other shapes that an object can take, such as a door open and closed, by its number. Asked of the game once for each. */
 	private final Map<Integer, int[]> shapes = new HashMap<>();
 	/** The numbers of the objects that are kept track of: all that were asked for since the area was loaded. */
-	private Set<Integer> wanted = Collections.emptySet();
+	private Set<Integer> wanted = Set.of();
 	private Coming.Plan plan = Coming.Plan.NOTHING;
-	private volatile List<Seen> now = Collections.emptyList();
-	private volatile List<Seen> coming = Collections.emptyList();
+	private volatile List<Seen> now = List.of();
+	private volatile List<Seen> coming = List.of();
 	private boolean listening;
 	/** For the log and the tests: how long it takes, in nanoseconds. */
 	private int looks;
@@ -171,15 +111,6 @@ class Marks
 	private long worst;
 	private long lastRead;
 	private String said = "";
-
-	@Inject
-	Marks(Client client, EventBus bus, Scene scene, Starts starts)
-	{
-		this.client = client;
-		this.bus = bus;
-		this.scene = scene;
-		this.starts = starts;
-	}
 
 	/** The door, ladder or boat to use now on the way to the present goal, when it is in sight. */
 	List<Seen> now()
@@ -229,17 +160,7 @@ class Marks
 				}
 			}
 		}
-		for (Tile[][] floor : view.getScene().getTiles())
-		{
-			for (Tile[] row : floor)
-			{
-				for (Tile t : row)
-				{
-					ground(t);
-					ground(t == null ? null : t.getBridge());
-				}
-			}
-		}
+		Scene.every(view, this::ground);
 	}
 
 	void stop()
@@ -257,7 +178,7 @@ class Marks
 		people.clear();
 		lying.clear();
 		objects.clear();
-		wanted = Collections.emptySet();
+		wanted = Set.of();
 		clear();
 	}
 
@@ -265,13 +186,13 @@ class Marks
 	void clear()
 	{
 		plan = Coming.Plan.NOTHING;
-		now = Collections.emptyList();
-		coming = Collections.emptyList();
+		now = List.of();
+		coming = List.of();
 	}
 
 	private void ground(Tile t)
 	{
-		if (t != null && t.getGroundItems() != null)
+		if (t.getGroundItems() != null)
 		{
 			lying.computeIfAbsent(t, k -> new ArrayList<>()).addAll(t.getGroundItems());
 		}
@@ -366,8 +287,8 @@ class Marks
 			lying.clear();
 			// Only what is asked for now is kept from here on.
 			wanted = plan.objects();
-			now = Collections.emptyList();
-			coming = Collections.emptyList();
+			now = List.of();
+			coming = List.of();
 		}
 		if (s == GameState.LOGIN_SCREEN || s == GameState.HOPPING)
 		{
@@ -452,7 +373,7 @@ class Marks
 		{
 			return;
 		}
-		for (List<Kept> list : objects.values())
+		for (var list : objects.values())
 		{
 			list.removeIf(k -> k.o == o);
 		}
@@ -477,17 +398,7 @@ class Marks
 		WorldView view = client.getTopLevelWorldView();
 		if (!wanted.isEmpty() && view != null && view.getScene() != null)
 		{
-			for (Tile[][] floor : view.getScene().getTiles())
-			{
-				for (Tile[] row : floor)
-				{
-					for (Tile t : row)
-					{
-						keep(t);
-						keep(t == null ? null : t.getBridge());
-					}
-				}
-			}
+			Scene.every(view, this::keep);
 		}
 		lastRead = System.nanoTime() - began;
 		log.debug("Marks: the loaded area was read for {} kinds of object in {} ms, {} kept", wanted.size(), lastRead / 100_000 / 10.0, kept());
@@ -495,10 +406,6 @@ class Marks
 
 	private void keep(Tile t)
 	{
-		if (t == null)
-		{
-			return;
-		}
 		keep(t.getWallObject());
 		keep(t.getDecorativeObject());
 		keep(t.getGroundObject());
@@ -528,8 +435,8 @@ class Marks
 		}
 		if (plan.isEmpty() || here == null)
 		{
-			now = Collections.emptyList();
-			coming = Collections.emptyList();
+			now = List.of();
+			coming = List.of();
 			return;
 		}
 		// What is marked for the present step is not marked a second time: needed now and later, it has the present colour.
@@ -600,7 +507,7 @@ class Marks
 		}
 		if (!asked)
 		{
-			return Collections.emptyList();
+			return List.of();
 		}
 		List<Near> out = new ArrayList<>();
 		for (NPC n : people)
@@ -626,7 +533,7 @@ class Marks
 			return null;
 		}
 		WorldPoint w = top.isInstance() ? WorldPoint.fromLocalInstance(client, at, plane) : WorldPoint.fromLocal(top, at.getX(), at.getY(), plane);
-		return w == null ? null : new Spot(w.getX(), w.getY(), w.getPlane());
+		return Spot.of(w);
 	}
 
 	private void find(Mark m, Spot here, int reach, int most, List<Near> near, Set<Object> taken, Set<LocalPoint> tiles, List<Seen> out)
@@ -720,7 +627,7 @@ class Marks
 	{
 		for (int id : m.ids)
 		{
-			for (Kept k : objects.getOrDefault(id, Collections.emptyList()))
+			for (Kept k : objects.getOrDefault(id, List.of()))
 			{
 				if (k.plane != here.plane || k.far(here) > reach || taken.contains(k.o) || (m.spot != null && m.around > 0 && (k.plane != m.spot.plane || k.far(m.spot) > m.around)))
 				{
@@ -751,7 +658,7 @@ class Marks
 
 	private void items(Mark m, Spot here, int reach, Set<Object> taken, List<Seen> found)
 	{
-		for (Map.Entry<Tile, List<TileItem>> e : lying.entrySet())
+		for (var e : lying.entrySet())
 		{
 			Tile t = e.getKey();
 			Spot at = t.getItemLayer() == null ? null : where(t.getLocalLocation(), t.getPlane());
@@ -777,13 +684,6 @@ class Marks
 		{
 			return;
 		}
-		for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(m.spot.x, m.spot.y, m.spot.plane)))
-		{
-			LocalPoint p = LocalPoint.fromWorld(view, w);
-			if (p != null && w.getPlane() == view.getPlane() && !tiles.contains(p))
-			{
-				found.add(new Seen(m, null, null, null, null, p, m.spot.distance(here)));
-			}
-		}
+		m.spot.tiles(view).stream().filter(p -> !tiles.contains(p)).forEach(p -> found.add(new Seen(m, null, null, null, null, p, m.spot.distance(here))));
 	}
 }

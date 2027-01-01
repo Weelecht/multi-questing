@@ -1,64 +1,45 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The plan's bank list names a teleport by its tablet, "Camelot teleport (tablet)". The spell does the same, so with the runes for it nobody
  * needs the tablet. This says for the tablets of one list whether the spell can be cast instead: level, spellbook, quest, runes, rune pouch,
  * combination runes and staffs, by the same check that the transport box uses. Two teleports never count the same rune.
  */
+@RequiredArgsConstructor
 final class Spells
 {
 	private static final String TABLET = " (tablet)";
 
 	/** The spell in place of a tablet. */
+	@RequiredArgsConstructor
 	static final class Cast
 	{
 		/** "Camelot teleport (runes)". */
 		final String name;
 		/** What of it is still in the bank, by item. Empty: everything is with the player. */
 		final Map<Integer, Integer> takes;
-
-		Cast(String name, Map<Integer, Integer> takes)
-		{
-			this.name = name;
-			this.takes = takes;
-		}
 	}
 
 	/** One tablet of the list, and how many times that teleport is used before the next bank. */
+	@RequiredArgsConstructor
 	static final class Want
 	{
 		final String item;
 		final int times;
-
-		Want(String item, int times)
-		{
-			this.item = item;
-			this.times = Math.max(1, times);
-		}
 	}
 
 	private final Supplier<Teleports> data;
 	private final Supplier<Kit> kit;
 
-	Spells(Supplier<Teleports> data, Supplier<Kit> kit)
-	{
-		this.data = data;
-		this.kit = kit;
-	}
-
 	/** The teleport that a tablet is for, or null for every other item. */
 	static String teleport(String item)
 	{
-		return item != null && item.toLowerCase(java.util.Locale.ENGLISH).endsWith(TABLET) ? item.substring(0, item.length() - TABLET.length()) : null;
+		return item != null && item.toLowerCase(Locale.ENGLISH).endsWith(TABLET) ? item.substring(0, item.length() - TABLET.length()) : null;
 	}
 
 	String item(int id)
@@ -80,7 +61,7 @@ final class Spells
 		for (Want w : wants)
 		{
 			String name = teleport(w.item);
-			List<Teleports.Way> ways = name == null ? Collections.emptyList() : d.ways(name).stream().filter(x -> x.spell).collect(Collectors.toList());
+			List<Teleports.Way> ways = name == null ? List.of() : d.ways(name).stream().filter(x -> x.spell).collect(Collectors.toList());
 			if (ways.isEmpty())
 			{
 				out.add(null);

@@ -1,7 +1,7 @@
 package com.osrsquestplanner;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*;
+import java.util.regex.*;
 
 /** The words that matter most in a step, in a colour of their own: who to talk to and where. No RuneLite in here. */
 final class Keys
@@ -20,15 +20,15 @@ final class Keys
 		boolean[] key = new boolean[text.length()];
 		for (Matcher m = KEY.matcher(text); m.find(); )
 		{
-			java.util.Arrays.fill(key, m.start(1), m.end(1), true);
+			Arrays.fill(key, m.start(1), m.end(1), true);
 		}
 		for (int i = npc == null || npc.length() < 3 ? -1 : text.indexOf(npc); i >= 0; i = text.indexOf(npc, i + npc.length()))
 		{
-			java.util.Arrays.fill(key, i, i + npc.length(), true);
+			Arrays.fill(key, i, i + npc.length(), true);
 		}
 		for (int i = quest == null || quest.isEmpty() ? -1 : text.indexOf(quest); i >= 0; i = text.indexOf(quest, i + quest.length()))
 		{
-			java.util.Arrays.fill(key, i, i + quest.length(), false);
+			Arrays.fill(key, i, i + quest.length(), false);
 		}
 		return key;
 	}

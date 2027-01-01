@@ -1,16 +1,11 @@
 package com.osrsquestplanner;
 
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.Rectangle;
-import java.util.HashSet;
-import java.util.Set;
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import java.awt.*;
+import java.util.*;
+import javax.inject.*;
 import net.runelite.api.Client;
 import net.runelite.api.gameval.InterfaceID;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetItem;
+import net.runelite.api.widgets.*;
 import net.runelite.client.ui.overlay.WidgetItemOverlay;
 
 /** In the open bank: a frame around each item that is still to take along, with the amount under it. It goes when the amount is with you. Paint only: nothing is moved or clicked. */

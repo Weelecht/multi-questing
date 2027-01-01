@@ -1,17 +1,12 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*;
+import java.util.regex.*;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
 
 /** A boat, teleport or other transport on the way, in a few words. Doors, ladders and shortcuts are not worth a line: the path shows those. */
+@RequiredArgsConstructor
 class Ride
 {
 	/** Who sails a boat: Shortest Path names the person and not the boat. */
@@ -35,61 +30,37 @@ class Ride
 	/** For a teleport that has to wait after each use, else null. */
 	final Cooldown cooldown;
 
-	private Ride(String what, Spot from, int at)
-	{
-		this.what = what;
-		this.from = from;
-		this.at = at;
-		cooldown = from == null ? Cooldown.of(what) : null;
-	}
-
 	/** From the words of Shortest Path. */
 	static List<Ride> of(List<?> transports, List<WorldPoint> path)
 	{
 		List<Ride> out = new ArrayList<>();
-		int at = 0;
-		for (Object o : transports)
+		for (Transport t : Transport.of(transports, path))
 		{
-			Map<?, ?> t = o instanceof Map ? (Map<?, ?>) o : Collections.emptyMap();
-			if (!(t.get("origin") instanceof WorldPoint) || !(t.get("destination") instanceof WorldPoint))
-			{
-				continue;
-			}
-			WorldPoint a = (WorldPoint) t.get("origin");
-			WorldPoint b = (WorldPoint) t.get("destination");
-			for (int i = at + 1; i < path.size(); i++)
-			{
-				if (path.get(i).equals(b) && path.get(i - 1).equals(a))
-				{
-					at = i;
-					break;
-				}
-			}
-			String object = text(t.get("objectInfo"));
-			String what = name(object, text(t.get("displayInfo")), a, b);
+			String object = text(t, "objectInfo");
+			String what = name(object, text(t, "displayInfo"), t.from, t.to);
 			if (what != null)
 			{
-				out.add(new Ride(what, object.isEmpty() ? null : new Spot(a.getX(), a.getY(), a.getPlane()), at));
+				boolean cast = object.isEmpty();
+				out.add(new Ride(what, cast ? null : t.from, t.at, cast ? Cooldown.of(what) : null));
 			}
 		}
 		return Collections.unmodifiableList(out);
 	}
 
-	private static String text(Object o)
+	private static String text(Transport t, String name)
 	{
-		// Never marks of ours or theirs in the words.
-		return o instanceof String ? NUMBER.matcher(((String) o).replaceAll("[<>]", "").trim()).replaceAll("") : "";
+		return NUMBER.matcher(t.text(name)).replaceAll("");
 	}
 
 	/** @return null when it is not worth a line */
-	private static String name(String object, String display, WorldPoint a, WorldPoint b)
+	private static String name(String object, String display, Spot a, Spot b)
 	{
 		String to = KEY.matcher(display).replaceFirst("");
 		if (object.isEmpty())
 		{
 			return to.isEmpty() ? null : to;
 		}
-		if (AccountExport.house(a.getX(), a.getY()))
+		if (AccountExport.house(a.x, a.y))
 		{
 			return to.isEmpty() ? null : "In your house: " + to;
 		}
@@ -154,9 +125,9 @@ class Ride
 		{
 			return trip(thing, to, null);
 		}
-		int dy = Math.abs(a.getY() - b.getY());
+		int dy = Math.abs(a.y - b.y);
 		// A cave lies 6400 north of its entrance: that is a ladder and not a journey.
-		boolean far = Math.abs(a.getX() - b.getX()) > FAR || (dy > FAR && (dy < 6300 || dy > 6500));
+		boolean far = Math.abs(a.x - b.x) > FAR || (dy > FAR && (dy < 6300 || dy > 6500));
 		return far && LEAP.matcher(object).find() ? to.isEmpty() ? thing : to.contains(thing) ? to : trip(thing, to, null) : null;
 	}
 

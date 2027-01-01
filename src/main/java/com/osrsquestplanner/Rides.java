@@ -1,20 +1,9 @@
 package com.osrsquestplanner;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import com.google.gson.*;
+import java.util.*;
+import javax.inject.*;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Who or what to travel with, and where to get on, for the ways of travel that a route names in words: "Ship: Port Sarim - Musa Point",
@@ -32,6 +21,7 @@ final class Rides
 	private static final int DEEP = 4800;
 
 	/** One person or object to travel with. */
+	@RequiredArgsConstructor
 	static final class Board
 	{
 		/** A tile to stand on beside it. */
@@ -43,14 +33,6 @@ final class Rides
 		/** What to choose there, such as the place to go to, or empty. */
 		final String choice;
 
-		Board(Spot at, int id, String words, String choice)
-		{
-			this.at = at;
-			this.id = id;
-			this.words = words;
-			this.choice = choice;
-		}
-
 		private Board to(String place)
 		{
 			return new Board(at, id, words, place);
@@ -58,21 +40,22 @@ final class Rides
 	}
 
 	/** A way with two ends. */
+	@RequiredArgsConstructor
 	private static final class Link
 	{
-		private int ax;
-		private int ay;
-		private int bx;
-		private int by;
-		private List<Board> ab = Collections.emptyList();
-		private List<Board> ba = Collections.emptyList();
+		private final int ax;
+		private final int ay;
+		private final int bx;
+		private final int by;
+		private final List<Board> ab;
+		private final List<Board> ba;
 	}
 
 	/** A network: from every stop to every other. */
 	private static final class Net
 	{
 		private final Map<String, List<Board>> stops = new LinkedHashMap<>();
-		private List<Board> other = Collections.emptyList();
+		private List<Board> other = List.of();
 	}
 
 	private final Map<String, Link> links = new LinkedHashMap<>();
@@ -93,49 +76,34 @@ final class Rides
 
 	private void read(Gson gson)
 	{
-		try (InputStream in = Rides.class.getResourceAsStream(FILE))
+		try
 		{
-			if (in == null)
+			JsonObject file = Resources.json(gson, FILE, FORMAT);
+			if (file == null)
 			{
 				return;
 			}
-			try (Reader r = new InputStreamReader(in, StandardCharsets.UTF_8))
+			for (var e : file.getAsJsonObject("links").entrySet())
 			{
-				JsonObject file = gson.fromJson(r, JsonObject.class);
-				if (file == null || !file.has("format") || !FORMAT.equals(file.get("format").getAsString()))
+				JsonObject o = e.getValue().getAsJsonObject();
+				JsonArray a = o.getAsJsonArray("a");
+				JsonArray b = o.getAsJsonArray("b");
+				links.put(e.getKey(), new Link(a.get(0).getAsInt(), a.get(1).getAsInt(), b.get(0).getAsInt(), b.get(1).getAsInt(), boards(o.getAsJsonArray("ab")), boards(o.getAsJsonArray("ba"))));
+			}
+			for (var e : file.getAsJsonObject("nets").entrySet())
+			{
+				JsonObject o = e.getValue().getAsJsonObject();
+				Net n = new Net();
+				for (var s : o.getAsJsonObject("stops").entrySet())
 				{
-					return;
+					n.stops.put(s.getKey(), boards(s.getValue().getAsJsonObject().getAsJsonArray("boards")));
 				}
-				for (Map.Entry<String, JsonElement> e : file.getAsJsonObject("links").entrySet())
-				{
-					JsonObject o = e.getValue().getAsJsonObject();
-					Link l = new Link();
-					l.ax = o.getAsJsonArray("a").get(0).getAsInt();
-					l.ay = o.getAsJsonArray("a").get(1).getAsInt();
-					l.bx = o.getAsJsonArray("b").get(0).getAsInt();
-					l.by = o.getAsJsonArray("b").get(1).getAsInt();
-					l.ab = boards(o.getAsJsonArray("ab"));
-					l.ba = boards(o.getAsJsonArray("ba"));
-					links.put(e.getKey(), l);
-				}
-				for (Map.Entry<String, JsonElement> e : file.getAsJsonObject("nets").entrySet())
-				{
-					JsonObject o = e.getValue().getAsJsonObject();
-					Net n = new Net();
-					for (Map.Entry<String, JsonElement> s : o.getAsJsonObject("stops").entrySet())
-					{
-						n.stops.put(s.getKey(), boards(s.getValue().getAsJsonObject().getAsJsonArray("boards")));
-					}
-					n.other = boards(o.getAsJsonArray("other"));
-					nets.put(e.getKey(), n);
-				}
-				if (file.has("unmarked"))
-				{
-					for (JsonElement e : file.getAsJsonArray("unmarked"))
-					{
-						unmarked.add(e.getAsString());
-					}
-				}
+				n.other = boards(o.getAsJsonArray("other"));
+				nets.put(e.getKey(), n);
+			}
+			if (file.has("unmarked"))
+			{
+				file.getAsJsonArray("unmarked").forEach(e -> unmarked.add(e.getAsString()));
 			}
 		}
 		catch (Exception e)
@@ -197,7 +165,7 @@ final class Rides
 		Net net = cut < 0 ? null : nets.get(text.substring(0, cut));
 		if (net == null)
 		{
-			return Collections.emptyList();
+			return List.of();
 		}
 		String rest = text.substring(cut + 2).trim();
 		List<Board> out = new ArrayList<>();
@@ -217,7 +185,7 @@ final class Rides
 		{
 			return out;
 		}
-		for (Map.Entry<String, List<Board>> s : net.stops.entrySet())
+		for (var s : net.stops.entrySet())
 		{
 			if (!s.getKey().equals(rest))
 			{

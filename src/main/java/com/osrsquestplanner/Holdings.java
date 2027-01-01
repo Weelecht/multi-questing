@@ -1,28 +1,13 @@
 package com.osrsquestplanner;
 
 import com.google.gson.Gson;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.BooleanSupplier;
-import java.util.function.IntFunction;
-import java.util.function.IntPredicate;
-import java.util.function.IntUnaryOperator;
-import java.util.function.Supplier;
-import javax.inject.Inject;
-import javax.inject.Provider;
-import javax.inject.Singleton;
-import net.runelite.api.Client;
-import net.runelite.api.Item;
-import net.runelite.api.ItemComposition;
-import net.runelite.api.ItemContainer;
+import java.util.*;
+import java.util.function.*;
+import javax.inject.*;
+import lombok.RequiredArgsConstructor;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
-import net.runelite.api.widgets.Widget;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 
@@ -32,9 +17,11 @@ import net.runelite.client.ui.overlay.OverlayManager;
  * On the client thread. It only reads: nothing is moved, clicked or written.
  */
 @Singleton
+@RequiredArgsConstructor
 final class Holdings
 {
 	/** One place of the pack that is best put away at a bank. */
+	@RequiredArgsConstructor
 	static final class Mark
 	{
 		/** How many of this place go. */
@@ -43,13 +30,6 @@ final class Holdings
 		final boolean part;
 		/** The route does not know the item: paler, and only when the player asked for it. */
 		final boolean pale;
-
-		Mark(int amount, boolean part, boolean pale)
-		{
-			this.amount = amount;
-			this.part = part;
-			this.pale = pale;
-		}
 
 		String label()
 		{
@@ -74,7 +54,7 @@ final class Holdings
 	private Stock stock;
 	private Mark[] marks = new Mark[Room.PLACES];
 	private int[] slots = new int[Room.PLACES];
-	private Set<Integer> wornMarks = Collections.emptySet();
+	private Set<Integer> wornMarks = Set.of();
 	private int tick = -1;
 	private int position = -1;
 	private Object carried;
@@ -103,22 +83,6 @@ final class Holdings
 		this.note = note;
 	}
 
-	Holdings(Supplier<Tracker> tracker, Supplier<Spot> here, Client client, BankList list, Banks banks, IntUnaryOperator plain, IntPredicate stacks, IntFunction<String> names, BooleanSupplier on, BooleanSupplier own, RoomTable table, Teleports tele)
-	{
-		this.tracker = tracker;
-		this.here = here;
-		this.client = client;
-		this.list = list;
-		this.banks = banks;
-		this.plain = plain;
-		this.stacks = stacks;
-		this.names = names;
-		this.on = on;
-		this.own = own;
-		this.table = table;
-		this.tele = tele;
-	}
-
 	/** With the plugin: the frames in the pack and the list beside the bank come and go with it. */
 	void start()
 	{
@@ -142,19 +106,17 @@ final class Holdings
 		stock = null;
 		index = null;
 		marks = new Mark[Room.PLACES];
-		wornMarks = Collections.emptySet();
+		wornMarks = Set.of();
 	}
 
 	boolean bankOpen()
 	{
-		Widget w = client.getWidget(InterfaceID.Bankmain.UNIVERSE);
-		return w != null && !w.isHidden();
+		return Windows.open(client, InterfaceID.Bankmain.UNIVERSE) != null;
 	}
 
 	boolean boxOpen()
 	{
-		Widget w = client.getWidget(InterfaceID.BankDepositbox.UNIVERSE);
-		return w != null && !w.isHidden();
+		return Windows.open(client, InterfaceID.BankDepositbox.UNIVERSE) != null;
 	}
 
 	/** The bank or a deposit box is on the screen: only then anything is marked. */

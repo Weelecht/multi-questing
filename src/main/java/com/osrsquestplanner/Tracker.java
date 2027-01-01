@@ -1,23 +1,13 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Base64;
-import java.util.BitSet;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
+import java.util.function.*;
 import java.util.stream.IntStream;
+import lombok.Getter;
+import lombok.experimental.Accessors;
 
 /** Your place in the route and what is ticked. No RuneLite in here, so it can be tested without the game. */
+@Accessors(fluent = true)
 class Tracker
 {
 	enum Tick
@@ -37,6 +27,8 @@ class Tracker
 	private int at;
 	/** Set when the player goes back: the game would pass a finished line again at once, so wait there for the player. */
 	private boolean held;
+	/** Whether the player turned to one step inside a part of a quest, and not just to that part. */
+	@Getter
 	private boolean inside;
 	/** How far the game's signs reached a tick ago. A sign counts only when it is still there the next tick. */
 	private int reach = -1;
@@ -106,7 +98,7 @@ class Tracker
 	 * The numbers of the game that say something about this route, for the plugin to listen to: a varbit as minus its id, a varp as its
 	 * id. diary: the same for the mark of a diary task or, by the name of a tier, of its reward; 0 when it is not known.
 	 */
-	Set<Integer> numbers(java.util.function.ToIntFunction<String> diary)
+	Set<Integer> numbers(ToIntFunction<String> diary)
 	{
 		Set<Integer> out = new HashSet<>();
 		for (Guide.Quest q : questOf.values())
@@ -114,19 +106,13 @@ class Tracker
 			out.add(q.varbit != null ? -q.varbit : q.varp != null ? q.varp : 0);
 			for (Guide.Step s : q.all())
 			{
-				for (List<Guide.Test> all : QuestProgress.proofs(s))
+				for (var all : QuestProgress.proofs(s))
 				{
-					for (Guide.Test t : all == null ? Collections.<Guide.Test>emptyList() : all)
-					{
-						out.add(t == null ? 0 : t.b != null ? -t.b : t.p != null ? t.p : 0);
-					}
+					numbers(all, out);
 				}
-				for (Guide.Gathered g : s.gather == null ? Collections.<Guide.Gathered>emptyList() : s.gather)
+				for (Guide.Gathered g : s.gather)
 				{
-					for (Guide.Test t : g.when)
-					{
-						out.add(t == null ? 0 : t.b != null ? -t.b : t.p != null ? t.p : 0);
-					}
+					numbers(g.when, out);
 				}
 			}
 		}
@@ -138,6 +124,15 @@ class Tracker
 		out.remove(0);
 		return out;
 	}
+
+	private static void numbers(List<Guide.Test> tests, Set<Integer> out)
+	{
+		for (Guide.Test t : tests == null ? List.<Guide.Test>of() : tests)
+		{
+			out.add(t == null ? 0 : t.b != null ? -t.b : t.p != null ? t.p : 0);
+		}
+	}
+
 	private boolean diaryLooked;
 	private int turn;
 	/** Where the plan stood before it followed the player to another quest, or -1. It goes back there when that part is over. */
@@ -182,24 +177,35 @@ class Tracker
 		Arrays.fill(ticks, Tick.OPEN);
 		for (Line l : route.lines)
 		{
-			if (l.kind == Line.Kind.STEP && l.quest != null)
+			if (l.isStep() && l.quest != null)
 			{
 				questOf.putIfAbsent(l.title, l.quest);
 			}
 		}
 	}
 
+	private Line line(int i)
+	{
+		return route.lines.get(i);
+	}
+
+	/** Whether this line is neither done nor skipped. */
+	boolean isOpen(int line)
+	{
+		return ticks[line] == Tick.OPEN;
+	}
+
 	/** The line to do now, or null at the end. */
 	Line current()
 	{
-		return at < ticks.length ? route.lines.get(at) : null;
+		return at < ticks.length ? line(at) : null;
 	}
 
 	/** The open line after this one, or null. */
 	Line next()
 	{
 		int i = at >= ticks.length ? at : todo(at + 1);
-		return i < ticks.length ? route.lines.get(i) : null;
+		return i < ticks.length ? line(i) : null;
 	}
 
 	/** The next open lines after the one at this index, at most n. */
@@ -211,7 +217,7 @@ class Tracker
 			// Not what lies in the bank: no sign stands at its shop, and no journey is planned to it.
 			if (!inBank.get(i))
 			{
-				out.add(route.lines.get(i));
+				out.add(line(i));
 			}
 		}
 		return out;
@@ -228,7 +234,7 @@ class Tracker
 		{
 			if (!inBank.get(i))
 			{
-				out.add(route.lines.get(i));
+				out.add(line(i));
 			}
 		}
 		return out;
@@ -255,13 +261,13 @@ class Tracker
 		{
 			return null;
 		}
-		if (l.kind == Line.Kind.PICKUP)
+		if (l.isPickup())
 		{
-			return ticks[at] == Tick.OPEN ? l : null;
+			return isOpen(at) ? l : null;
 		}
 		int after = todo(at + 1);
-		Line first = l.kind == Line.Kind.TRAVEL && after < ticks.length ? route.lines.get(after) : null;
-		return first != null && first.stop == l.stop && first.kind == Line.Kind.PICKUP && first.spot != null ? first : null;
+		Line first = l.isTravel() && after < ticks.length ? line(after) : null;
+		return first != null && first.stop == l.stop && first.isPickup() && first.spot != null ? first : null;
 	}
 
 	/** The first open line after this one that is not something to get, or null: what the player goes on with once they have it. */
@@ -269,9 +275,9 @@ class Tracker
 	{
 		for (int i = todo(route.lines.indexOf(get) + 1); i < ticks.length; i = todo(i + 1))
 		{
-			if (route.lines.get(i).kind != Line.Kind.PICKUP)
+			if (!line(i).isPickup())
 			{
-				return route.lines.get(i);
+				return line(i);
 			}
 		}
 		return null;
@@ -284,14 +290,14 @@ class Tracker
 	Line target()
 	{
 		int i = targetAt();
-		return i < ticks.length ? route.lines.get(i) : null;
+		return i < ticks.length ? line(i) : null;
 	}
 
 	/** The place of target() in the route; past the last line when there is none. */
 	int targetAt()
 	{
 		int i = at;
-		while (i < ticks.length && route.lines.get(i).kind == Line.Kind.TRAVEL)
+		while (i < ticks.length && line(i).isTravel())
 		{
 			i = todo(i + 1);
 		}
@@ -306,7 +312,7 @@ class Tracker
 	Line part()
 	{
 		int i = targetAt();
-		return i >= ticks.length || route.lines.get(i).kind != Line.Kind.STEP ? null : route.lines.get(route.startOfRun(i));
+		return i >= ticks.length || !line(i).isStep() ? null : line(route.startOfRun(i));
 	}
 
 	/** The task of a diary that Quest Helper shows and that is to do at this stop, see diary. With the line it was worked out for. */
@@ -322,14 +328,14 @@ class Tracker
 	void diary(DiaryOrder order, DiaryOrder.Marks marks, Facts facts)
 	{
 		int from = targetAt();
-		Line l = from < ticks.length ? route.lines.get(from) : null;
+		Line l = from < ticks.length ? line(from) : null;
 		ledFor = l;
 		led = null;
 		String task = l == null || !l.diary || facts == null ? null : marks.task(l);
 		String shown = task == null ? null : order.shown(task, t -> marks.done(t, facts));
 		for (int i = from; shown != null && i < route.endLine(l.stop); i = todo(i + 1))
 		{
-			Line x = route.lines.get(i);
+			Line x = line(i);
 			if (x.diary && shown.equals(marks.task(x)))
 			{
 				led = x;
@@ -353,7 +359,7 @@ class Tracker
 	List<String> helpers()
 	{
 		Line l = target();
-		if (l == null || l.kind != Line.Kind.STEP || (l.step == null && led() == null))
+		if (l == null || !l.isStep() || (l.step == null && led() == null))
 		{
 			return Collections.emptyList();
 		}
@@ -407,7 +413,7 @@ class Tracker
 		int end = route.endOfRun(at);
 		for (int i = at; i < end; i++)
 		{
-			if (ticks[i] == Tick.OPEN)
+			if (isOpen(i))
 			{
 				ticks[i] = t;
 				hand.set(i);
@@ -420,16 +426,21 @@ class Tracker
 	/** As finishRun, but because Quest Helper has gone on. Not while the player looks back at something. @return whether it moved */
 	boolean passRun()
 	{
-		if (held || at >= ticks.length || route.lines.get(at).kind != Line.Kind.STEP)
+		if (held || at >= ticks.length || !line(at).isStep())
 		{
 			return false;
 		}
 		// Not the player's own tick: the game may still take it back, see catchUp.
 		BitSet own = (BitSet) hand.clone();
 		finishRun();
-		hand.clear();
-		hand.or(own);
+		set(hand, own);
 		return true;
+	}
+
+	private static void set(BitSet bits, BitSet to)
+	{
+		bits.clear();
+		bits.or(to);
 	}
 
 	/**
@@ -439,7 +450,7 @@ class Tracker
 	 */
 	boolean leaveBank(Facts facts)
 	{
-		if (at >= ticks.length || ticks[at] != Tick.OPEN || route.lines.get(at).kind != Line.Kind.BANK || !Needs.of(this, Needs.have(facts), at, null).taken())
+		if (at >= ticks.length || !isOpen(at) || !line(at).isBank() || !Needs.of(this, Needs.have(facts), at, null).taken())
 		{
 			return false;
 		}
@@ -448,12 +459,6 @@ class Tracker
 		go(open(at + 1), false);
 		comeBack();
 		return true;
-	}
-
-	/** Whether something in these lines is still to do. */
-	boolean anyOpen(int from, int to)
-	{
-		return open(from) < to;
 	}
 
 	/**
@@ -466,10 +471,10 @@ class Tracker
 		inside = false;
 		reopened.clear();
 		turned.clear();
-		for (int i = hand.nextSetBit(0); i >= 0; i = hand.nextSetBit(i + 1))
+		for (int i : hand.stream().toArray())
 		{
-			Line l = route.lines.get(i);
-			Guide.Quest q = l.kind == Line.Kind.STEP ? questOf.get(l.title) : null;
+			Line l = line(i);
+			Guide.Quest q = l.isStep() ? questOf.get(l.title) : null;
 			if (q != null && !QuestProgress.finished(q, facts) && (QuestProgress.disproven(q, l.step, facts) || (q.id != null && QuestProgress.number(q, facts) == 0 && facts.untouched(q.id))))
 			{
 				hand.clear(i);
@@ -485,22 +490,22 @@ class Tracker
 	 */
 	boolean move(int line, int certain, boolean chosen)
 	{
-		if (line < 0 || line >= ticks.length || (line == at && ticks[at] == Tick.OPEN))
+		if (line < 0 || line >= ticks.length || (line == at && isOpen(at)))
 		{
 			return false;
 		}
 		remember();
-		Line l = route.lines.get(line);
+		Line l = line(line);
 		for (int i = 0; i < line; i++)
 		{
-			Line x = route.lines.get(i);
-			if (x.kind == Line.Kind.STEP && x.title.equals(l.title) && ticks[i] == Tick.OPEN && (chosen || (x.step != null && x.step.n < certain)))
+			Line x = line(i);
+			if (x.isStep() && x.title.equals(l.title) && isOpen(i) && (chosen || (x.step != null && x.step.n < certain)))
 			{
 				ticks[i] = Tick.DONE;
 				(chosen ? hand : game).set(i);
 			}
 		}
-		if (ticks[line] != Tick.OPEN)
+		if (!isOpen(line))
 		{
 			ticks[line] = Tick.OPEN;
 			game.clear(line);
@@ -510,7 +515,7 @@ class Tracker
 		boolean leaves = false;
 		for (int i = from; i < line && !leaves; i++)
 		{
-			leaves = ticks[i] == Tick.OPEN && route.lines.get(i).kind == Line.Kind.STEP;
+			leaves = isOpen(i) && line(i).isStep();
 		}
 		if (leaves)
 		{
@@ -527,18 +532,10 @@ class Tracker
 	}
 
 	/** The quest of the route whose number rose last while the plugin looked, or null. */
-	String moved()
-	{
-		return moved;
-	}
-
-	/** How often that happened. */
-	int rises()
-	{
-		return rises;
-	}
-
+	@Getter
 	private String moved;
+	/** How often that happened. */
+	@Getter
 	private int rises;
 
 	/** Whether the quest's number says that this run is probably over. */
@@ -620,18 +617,12 @@ class Tracker
 	/** Whether this step lies before the place in its quest that Behind is certain of. The part that Quest Helper guides now is left to advance. */
 	private boolean passed(int line, Guide.Quest q, Facts facts)
 	{
-		Line l = route.lines.get(line);
+		Line l = line(line);
 		if (l.step == null || l.step.n >= behind.getOrDefault(q.name, 0) || QuestProgress.disproven(q, l.step, facts))
 		{
 			return false;
 		}
-		return !(guided && at < ticks.length && route.lines.get(at).kind == Line.Kind.STEP && line >= route.startOfRun(at) && line < route.endOfRun(at));
-	}
-
-	/** Whether the player turned to one step inside a part of a quest, and not just to that part. */
-	boolean inside()
-	{
-		return inside;
+		return !(guided && at < ticks.length && line(at).isStep() && line >= route.startOfRun(at) && line < route.endOfRun(at));
 	}
 
 	void jump(int line)
@@ -655,7 +646,7 @@ class Tracker
 			return;
 		}
 		remember();
-		boolean open = ticks[line] == Tick.OPEN;
+		boolean open = isOpen(line);
 		ticks[line] = open ? Tick.DONE : Tick.OPEN;
 		// The player's own word: the game's ticks stay away from this line from now on.
 		hand.set(line, open);
@@ -681,13 +672,10 @@ class Tracker
 			since.andNot(p.game);
 			Tick[] now = ticks.clone();
 			System.arraycopy(p.ticks, 0, ticks, 0, ticks.length);
-			game.clear();
-			game.or(p.game);
-			hand.clear();
-			hand.or(p.hand);
-			reopened.clear();
-			reopened.or(p.reopened);
-			for (int i = since.nextSetBit(0); i >= 0; i = since.nextSetBit(i + 1))
+			set(game, p.game);
+			set(hand, p.hand);
+			set(reopened, p.reopened);
+			for (int i : since.stream().toArray())
 			{
 				if (i < now.length && now[i] == Tick.DONE)
 				{
@@ -711,7 +699,12 @@ class Tracker
 
 	private void remember()
 	{
-		history.addLast(new Past(at, ticks, game, hand, reopened, false));
+		keep(new Past(at, ticks, game, hand, reopened, false));
+	}
+
+	private void keep(Past p)
+	{
+		history.addLast(p);
 		if (history.size() > UNDO)
 		{
 			history.removeFirst();
@@ -721,7 +714,7 @@ class Tracker
 	private int open(int from)
 	{
 		int i = from;
-		while (i < ticks.length && ticks[i] != Tick.OPEN)
+		while (i < ticks.length && !isOpen(i))
 		{
 			i++;
 		}
@@ -770,7 +763,7 @@ class Tracker
 	boolean bankOnTheWay(Line get)
 	{
 		Line l = current();
-		return l != null && get != null && l.kind == Line.Kind.TRAVEL && l.stop == get.stop && bankAt(get.stop);
+		return l != null && get != null && l.isTravel() && l.stop == get.stop && bankAt(get.stop);
 	}
 
 	/**
@@ -781,7 +774,7 @@ class Tracker
 	 */
 	boolean neededBeforeBank(int line)
 	{
-		if (line < 0 || line >= ticks.length || route.lines.get(line).kind != Line.Kind.PICKUP)
+		if (line < 0 || line >= ticks.length || !line(line).isPickup())
 		{
 			return true;
 		}
@@ -798,38 +791,38 @@ class Tracker
 
 	private boolean asked(int line)
 	{
-		Line p = route.lines.get(line);
+		Line p = line(line);
 		int end = BankStretch.of(route, line, banks).end;
 		// The pickup stands before the step it is for: without knowing better, a step at its own stop needs it.
 		boolean ownStep = false;
 		for (int i = line + 1; i < ticks.length; i++)
 		{
-			Line l = route.lines.get(i);
+			Line l = line(i);
 			boolean own = l.stop == p.stop;
-			if (l.kind == Line.Kind.PICKUP)
+			if (l.isPickup())
 			{
 				// Made from it, here or on the way.
-				if (l.uses.stream().anyMatch(u -> !u.tool && (u.name.equalsIgnoreCase(p.item) || overlap(u.ids, p.ids))) || p.parts.stream().anyMatch(x -> overlap(x.ids, l.ids)))
+				if (l.takes(p) || p.parts.stream().anyMatch(x -> Needs.overlap(x.ids, l.ids)))
 				{
 					return own || i <= end;
 				}
-				if (!own && (l.item.equalsIgnoreCase(p.item) || overlap(l.ids, p.ids)))
+				if (!own && p.isFor(l.item, l.ids))
 				{
 					// The route gets it again before anybody asks: what this one was for is not known.
 					break;
 				}
 				continue;
 			}
-			if (l.kind != Line.Kind.STEP)
+			if (!l.isStep())
 			{
 				continue;
 			}
 			RouteFile.Stop stop = route.file.stops.get(l.stop);
 			boolean trip = l.visit >= 0 && l.visit < stop.visits.size() && "prep".equals(stop.visits.get(l.visit).kind);
 			ownStep |= own && !trip;
-			for (Guide.Item item : l.step == null || l.step.items == null ? java.util.Collections.<Guide.Item>emptyList() : l.step.items)
+			for (Guide.Item item : l.step == null ? List.<Guide.Item>of() : l.step.items)
 			{
-				if (!item.here && (p.item.equalsIgnoreCase(item.name) || (item.ids != null && overlap(item.ids, p.ids))))
+				if (!item.here && p.isFor(item.name, item.ids))
 				{
 					// The first step that asks for it says when it is needed.
 					return own || i <= end;
@@ -862,16 +855,16 @@ class Tracker
 		Made made = made(facts);
 		for (int i = 0; i < ticks.length; i++)
 		{
-			Line l = route.lines.get(i);
+			Line l = line(i);
 			boolean banked = l.banked(facts);
-			inBank.set(i, banked && ticks[i] == Tick.OPEN);
+			inBank.set(i, banked && isOpen(i));
 			// A step that the game shows to be behind you, wherever it stands in the route: when a quest is finished, all its lines are
 			// closed at once, and nothing of it comes up as what is next.
 			// In the bank is not enough: then the line stays, and says to take it out.
 			// Nor is it asked for when the route passes a bank before it is used: it is taken out there.
 			// With no bank within reach it cannot be taken out now, and it is not bought again either: the look ahead keeps saying it.
 			// Nor a step whose product is there already, or what was to get for it: see Made.
-			if (l.got(facts) || (banked && (far || !neededBeforeBank(i))) || (guided && l.inQuest) || (l.kind == Line.Kind.STEP && stepProven(l, facts)) || made.proven(l) || made.needless(l))
+			if (l.got(facts) || (banked && (far || !neededBeforeBank(i))) || (guided && l.inQuest) || (l.isStep() && stepProven(l, facts)) || made.proven(l) || made.needless(l))
 			{
 				spare.set(i);
 			}
@@ -880,8 +873,8 @@ class Tracker
 		// there. They stay unticked, and come back when what the player has changes.
 		for (int i = 0; i < ticks.length; i++)
 		{
-			Line l = route.lines.get(i);
-			if (ticks[i] == Tick.OPEN && !spare.get(i) && !(i == at && held) && idleNow(i, facts))
+			Line l = line(i);
+			if (isOpen(i) && !spare.get(i) && !(i == at && held) && idleNow(i, facts))
 			{
 				spare.set(i);
 				idle.set(i);
@@ -895,31 +888,20 @@ class Tracker
 	 */
 	private boolean had(int i, Facts facts)
 	{
-		if (ticks[i] != Tick.OPEN)
+		if (!isOpen(i))
 		{
 			return true;
 		}
-		Line l = route.lines.get(i);
-		if (l.kind == Line.Kind.PICKUP)
+		Line l = line(i);
+		if (l.isPickup())
 		{
 			return l.got(facts) || l.banked(facts) || (guided && l.inQuest);
 		}
-		if (l.kind != Line.Kind.STEP)
+		if (!l.isStep())
 		{
 			return false;
 		}
-		if (l.trip == null)
-		{
-			return stepProven(l, facts);
-		}
-		for (int x : l.trip)
-		{
-			if (!had(x, facts))
-			{
-				return false;
-			}
-		}
-		return l.trip.length > 0;
+		return l.trip == null ? stepProven(l, facts) : l.trip.length > 0 && IntStream.of(l.trip).allMatch(x -> had(x, facts));
 	}
 
 	/**
@@ -928,28 +910,17 @@ class Tracker
 	 */
 	private boolean idleNow(int i, Facts facts)
 	{
-		Line l = route.lines.get(i);
-		return l.kind == Line.Kind.TRAVEL ? forNothing(i, facts) && !stepsProven(l.stop, facts) : l.trip != null && had(i, facts) && !tripOver(l);
+		Line l = line(i);
+		return l.isTravel() ? forNothing(i, facts) && !stepsProven(l.stop, facts) : l.trip != null && had(i, facts) && !tripOver(l);
 	}
 
 	/** A journey to a stop where nothing is left to do or to get. Not one that is the only line of its stop: that leads on. */
 	private boolean forNothing(int travel, Facts facts)
 	{
-		int stop = route.lines.get(travel).stop;
-		boolean others = false;
-		for (int i = route.firstLine(stop); i < route.endLine(stop); i++)
-		{
-			if (i == travel)
-			{
-				continue;
-			}
-			others = true;
-			if (!had(i, facts))
-			{
-				return false;
-			}
-		}
-		return others;
+		int stop = line(travel).stop;
+		int from = route.firstLine(stop);
+		int to = route.endLine(stop);
+		return to - from > 1 && IntStream.range(from, to).allMatch(i -> i == travel || had(i, facts));
 	}
 
 	/** No bank is within reach of the player, as far as the plugin knows where the banks are: what lies in one cannot be taken out here. */
@@ -974,25 +945,25 @@ class Tracker
 	/** Whether Quest Helper gets this line's item in the quest, so that it is not fetched or bought first. */
 	boolean inQuest(int line)
 	{
-		return guided && route.lines.get(line).inQuest;
+		return guided && line(line).inQuest;
 	}
 
 	/** Whether the current line is something that Quest Helper gets in the quest: then there is nothing to do at it. */
 	boolean leftToQuestHelper()
 	{
-		return at < ticks.length && guided && route.lines.get(at).inQuest && ticks[at] == Tick.OPEN;
+		return at < ticks.length && guided && line(at).inQuest && isOpen(at);
 	}
 
 	/** Everything still to get at the stop of the current line. */
 	List<Line> toGet()
 	{
 		List<Line> out = new ArrayList<>();
-		for (int i = at < ticks.length ? route.firstLine(route.lines.get(at).stop) : at; i < ticks.length && route.lines.get(i).stop == route.lines.get(at).stop; i++)
+		for (int i = at < ticks.length ? route.firstLine(line(at).stop) : at; i < ticks.length && line(i).stop == line(at).stop; i++)
 		{
 			// Not what lies in the bank: it is not marked at its shop or on the ground.
-			if (route.lines.get(i).kind == Line.Kind.PICKUP && ticks[i] == Tick.OPEN && !spare.get(i) && !inBank.get(i))
+			if (line(i).isPickup() && isOpen(i) && !spare.get(i) && !inBank.get(i))
 			{
-				out.add(route.lines.get(i));
+				out.add(line(i));
 			}
 		}
 		return out;
@@ -1039,27 +1010,18 @@ class Tracker
 			return true;
 		}
 		fell = back;
-		Line now = route.lines.get(at);
-		if (!held && leftToQuestHelper() && todo(at + 1) < ticks.length)
+		Line now = line(at);
+		// Passed over, and left unticked like something that the player has already:
+		// - what Quest Helper gets in the quest;
+		// - what lies in the bank, when the route passes a bank before it is used. The same with no bank within reach: the player is never
+		//   kept at a line that has no way to go;
+		// - a trip for things that the player has by now, or the journey to it.
+		int after = todo(at + 1);
+		if (!held && isOpen(at) && after < ticks.length
+			&& (leftToQuestHelper() || (now.isPickup() && now.banked(facts) && (farFromBanks(facts) || !neededBeforeBank(at))) || (idle.get(at) && idleNow(at, facts))))
 		{
-			// It stays unticked, like something that the player has already.
 			remember();
-			go(todo(at + 1), false);
-			return true;
-		}
-		if (!held && now.kind == Line.Kind.PICKUP && ticks[at] == Tick.OPEN && now.banked(facts) && (farFromBanks(facts) || !neededBeforeBank(at)) && todo(at + 1) < ticks.length)
-		{
-			// It lies in the bank and the route passes a bank before it is used: not asked for now, and left unticked. The same with
-			// no bank within reach: the player is never kept at a line that has no way to go.
-			remember();
-			go(todo(at + 1), false);
-			return true;
-		}
-		if (!held && ticks[at] == Tick.OPEN && idle.get(at) && idleNow(at, facts) && todo(at + 1) < ticks.length)
-		{
-			// A trip for things that the player has by now, or the journey to it: not asked for, and left unticked.
-			remember();
-			go(todo(at + 1), false);
+			go(after, false);
 			return true;
 		}
 		boolean picked = false;
@@ -1069,7 +1031,7 @@ class Tracker
 			picked = before >= 0 && carried > before;
 			before = before < 0 ? carried : Math.min(before, carried);
 		}
-		if (now.kind == Line.Kind.PICKUP && now.stock > 0 && now.has().length > 0)
+		if (now.isPickup() && now.stock > 0 && now.has().length > 0)
 		{
 			// Got here, also when we do not know what else there is, such as a bank that was not opened yet.
 			int owned = facts.owned(now.has());
@@ -1085,22 +1047,22 @@ class Tracker
 		if (held)
 		{
 			// Free again as soon as the line is really open, so that finishing it a second time counts.
-			held = ticks[at] != Tick.OPEN || proven(now, facts) || did || theirs > at;
+			held = !isOpen(at) || proven(now, facts) || did || theirs > at;
 			return false;
 		}
 		// A later step of this part of the quest that the game shows to be done: the steps before it are behind you too, also those
 		// that have no number of their own.
 		int through = at;
-		for (int i = now.kind == Line.Kind.STEP ? route.endOfRun(at) - 1 : at; i > at; i--)
+		for (int i = now.isStep() ? route.endOfRun(at) - 1 : at; i > at; i--)
 		{
-			if (ticks[i] == Tick.OPEN && stepProven(route.lines.get(i), facts))
+			if (isOpen(i) && stepProven(line(i), facts))
 			{
 				through = i;
 				break;
 			}
 		}
 		int end = at;
-		while (end < ticks.length && (ticks[end] != Tick.OPEN || (end == at && did) || end < theirs || end < through || proven(route.lines.get(end), facts)))
+		while (end < ticks.length && (!isOpen(end) || (end == at && did) || end < theirs || end < through || proven(line(end), facts)))
 		{
 			end++;
 		}
@@ -1113,12 +1075,12 @@ class Tracker
 		remember();
 		for (int i = at; i < sure; i++)
 		{
-			if (ticks[i] == Tick.OPEN)
+			if (isOpen(i))
 			{
 				ticks[i] = Tick.DONE;
-				guessed.set(i, !proven(route.lines.get(i), facts));
+				guessed.set(i, !proven(line(i), facts));
 				game.set(i, i < through || !guessed.get(i)); // before a later step that the game proves: proven as well
-				fetched.set(i, route.lines.get(i).kind == Line.Kind.PICKUP);
+				fetched.set(i, line(i).isPickup());
 			}
 		}
 		go(sure, false);
@@ -1127,56 +1089,31 @@ class Tracker
 		return true;
 	}
 
+	/** Whether a later pickup of the same stop, up to the line in the box, is made from this one. */
+	private boolean usedToMake(int line)
+	{
+		Line l = line(line);
+		return IntStream.rangeClosed(line + 1, Math.min(at, route.endLine(l.stop) - 1)).anyMatch(i -> line(i).takes(l));
+	}
+
 	/**
 	 * A pickup right before the current line that the game ticked, and of which the player has too few again while they still stand where it
 	 * was got. Not when the step that comes next is at that same place: it may have used the item up. Not after Done or Skip.
 	 * @return its line, or -1
 	 */
-	/** Whether a later pickup of the same stop, up to the line in the box, is made from this one. */
-	private boolean usedToMake(int line)
-	{
-		Line l = route.lines.get(line);
-		for (int i = line + 1; i <= at && i < ticks.length && route.lines.get(i).stop == l.stop; i++)
-		{
-			for (Line.Use u : route.lines.get(i).uses)
-			{
-				if (!u.tool && (u.name.equalsIgnoreCase(l.item) || overlap(u.ids, l.ids)))
-				{
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-
-	private static boolean overlap(int[] a, int[] b)
-	{
-		for (int x : a)
-		{
-			for (int y : b)
-			{
-				if (x == y)
-				{
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-
 	private int fallen(Facts facts)
 	{
 		Spot here = facts.here();
-		Line now = route.lines.get(at);
-		if (now.kind == Line.Kind.BANK)
+		Line now = line(at);
+		if (now.isBank())
 		{
 			// At a bank visit things are put away, as the plan says: that is not lost.
 			return -1;
 		}
 		int found = -1;
-		for (int i = at - 1; here != null && i >= 0 && route.lines.get(i).kind == Line.Kind.PICKUP; i--)
+		for (int i = at - 1; here != null && i >= 0 && line(i).isPickup(); i--)
 		{
-			Line l = route.lines.get(i);
+			Line l = line(i);
 			if (!fetched.get(i))
 			{
 				continue;
@@ -1187,7 +1124,7 @@ class Tracker
 				continue;
 			}
 			// What goes into something that is made right after it is used up there, not lost.
-			boolean usedHere = (now.kind == Line.Kind.STEP && (now.spot == null || now.spot.distance(l.spot) <= ARRIVED)) || usedToMake(i);
+			boolean usedHere = (now.isStep() && (now.spot == null || now.spot.distance(l.spot) <= ARRIVED)) || usedToMake(i);
 			// Only what is carried counts here: the line may have been passed without knowing the bank. Put in the bank and still owned
 			// is not lost, unless it is needed before the route passes a bank again.
 			boolean kept = l.has().length > 0 && facts.owned(l.has()) >= Math.max(l.stock, l.toCarry()) && !neededBeforeBank(i);
@@ -1206,7 +1143,7 @@ class Tracker
 	 */
 	boolean putBack(int line, Facts facts)
 	{
-		if (held || line < 0 || line >= at || !guessed.get(line) || ticks[line] != Tick.DONE || open(line) < at || proven(route.lines.get(line), facts))
+		if (held || line < 0 || line >= at || !guessed.get(line) || ticks[line] != Tick.DONE || open(line) < at || proven(line(line), facts))
 		{
 			return false;
 		}
@@ -1242,18 +1179,7 @@ class Tracker
 	/** A trip that the planner put in to get things is over when each of those things is ticked as got. */
 	private boolean tripOver(Line l)
 	{
-		if (l.trip == null || l.trip.length == 0)
-		{
-			return false;
-		}
-		for (int x : l.trip)
-		{
-			if (ticks[x] != Tick.DONE)
-			{
-				return false;
-			}
-		}
-		return true;
+		return l.trip != null && l.trip.length > 0 && IntStream.of(l.trip).allMatch(x -> ticks[x] == Tick.DONE);
 	}
 
 	private Made made(Facts facts)
@@ -1272,15 +1198,7 @@ class Tracker
 		{
 			return false;
 		}
-		for (int i = route.firstLine(l.stop); i < route.endLine(l.stop); i++)
-		{
-			Spot s = route.lines.get(i).spot;
-			if (s != null && s.distance(here) <= ARRIVED)
-			{
-				return true;
-			}
-		}
-		return false;
+		return IntStream.range(route.firstLine(l.stop), route.endLine(l.stop)).mapToObj(i -> line(i).spot).anyMatch(s -> s != null && s.distance(here) <= ARRIVED);
 	}
 
 	/** A journey with nothing else left at its stop and another journey right after it is over when that one is: the player went straight on. */
@@ -1289,12 +1207,12 @@ class Tracker
 		int end = route.endLine(l.stop);
 		for (int i = route.firstLine(l.stop); i < end; i++)
 		{
-			if (route.lines.get(i) != l && ticks[i] == Tick.OPEN && !spare.get(i))
+			if (line(i) != l && isOpen(i) && !spare.get(i))
 			{
 				return false;
 			}
 		}
-		return end < ticks.length && route.lines.get(end).kind == Line.Kind.TRAVEL && proven(route.lines.get(end), facts);
+		return end < ticks.length && line(end).isTravel() && proven(line(end), facts);
 	}
 
 	/** Travelling to a stop where everything is done already has no use. */
@@ -1304,12 +1222,12 @@ class Tracker
 		Made made = made(facts);
 		for (int i = route.firstLine(stop); i < route.endLine(stop); i++)
 		{
-			Line l = route.lines.get(i);
-			if (l.kind == Line.Kind.TRAVEL)
+			Line l = line(i);
+			if (l.isTravel())
 			{
 				continue;
 			}
-			if (l.kind == Line.Kind.TRAIN || (ticks[i] == Tick.OPEN && !(l.kind == Line.Kind.PICKUP ? l.got(facts) || made.needless(l) : l.kind == Line.Kind.BANK ? proven(l, facts) : stepProven(l, facts) || made.proven(l))))
+			if (l.isTraining() || (isOpen(i) && !(l.isPickup() ? l.got(facts) || made.needless(l) : l.isBank() ? proven(l, facts) : stepProven(l, facts) || made.proven(l))))
 			{
 				return false;
 			}
@@ -1325,43 +1243,43 @@ class Tracker
 	 */
 	void takeOver(Tracker old)
 	{
-		boolean same = route.lines.size() == old.route.lines.size() && IntStream.range(0, ticks.length).allMatch(i -> route.lines.get(i).key.equals(old.route.lines.get(i).key));
+		boolean same = route.lines.size() == old.route.lines.size() && IntStream.range(0, ticks.length).allMatch(i -> line(i).key.equals(old.line(i).key));
 		Map<String, Tick> known = new HashMap<>();
 		Set<String> theirs = new HashSet<>();
 		for (int i = 0; i < old.ticks.length; i++)
 		{
-			if (old.ticks[i] != Tick.OPEN)
+			if (!old.isOpen(i))
 			{
-				known.put(old.route.lines.get(i).key, old.ticks[i]);
+				known.put(old.line(i).key, old.ticks[i]);
 			}
 			if (old.byGame(i))
 			{
-				theirs.add(old.route.lines.get(i).key);
+				theirs.add(old.line(i).key);
 			}
 		}
 		for (int i = 0; i < ticks.length; i++)
 		{
-			if (same || lasting(route.lines.get(i)))
+			if (same || lasting(line(i)))
 			{
-				ticks[i] = known.getOrDefault(route.lines.get(i).key, ticks[i]);
+				ticks[i] = known.getOrDefault(line(i).key, ticks[i]);
 			}
 		}
 		for (int s = 0; s < route.stops(); s++)
 		{
 			int from = route.firstLine(s);
 			int to = route.endLine(s);
-			if (IntStream.range(from, to).anyMatch(i -> lasting(route.lines.get(i))) && IntStream.range(from, to).allMatch(i -> !lasting(route.lines.get(i)) || ticks[i] != Tick.OPEN))
+			if (IntStream.range(from, to).anyMatch(i -> lasting(line(i))) && IntStream.range(from, to).allMatch(i -> !lasting(line(i)) || !isOpen(i)))
 			{
 				for (int i = from; i < to; i++)
 				{
-					ticks[i] = known.getOrDefault(route.lines.get(i).key, ticks[i]);
+					ticks[i] = known.getOrDefault(line(i).key, ticks[i]);
 				}
 			}
 		}
 		for (int i = 0; i < ticks.length; i++)
 		{
 			// What the game showed stays the game's; every other tick that is kept counts as the player's own.
-			game.set(i, ticks[i] == Tick.DONE && theirs.contains(route.lines.get(i).key));
+			game.set(i, ticks[i] == Tick.DONE && theirs.contains(line(i).key));
 			hand.set(i, ticks[i] == Tick.DONE && !game.get(i));
 		}
 		go(open(0), false);
@@ -1370,7 +1288,7 @@ class Tracker
 	/** Once done it is done, wherever it stands in a route. */
 	private static boolean lasting(Line l)
 	{
-		return l.kind == Line.Kind.STEP || l.kind == Line.Kind.TRAIN;
+		return l.isStep() || l.isTraining();
 	}
 
 	/** Whether this line was ticked by the game's own numbers, and not by the player. */
@@ -1388,7 +1306,7 @@ class Tracker
 	/** For a line of an achievement diary, once the game was looked at: whether it marks the task as done. Null for every other line. */
 	Boolean diary(int line)
 	{
-		return diaryLooked && route.lines.get(line).task != null ? diaryDone.get(line) : null;
+		return diaryLooked && line(line).task != null ? diaryDone.get(line) : null;
 	}
 
 	/** For the side panel: that the plan follows the game, or what was corrected last. */
@@ -1460,17 +1378,16 @@ class Tracker
 		String asked = route.quests.isEmpty() ? null : route.quests.get(Math.floorMod(turn++, route.quests.size()));
 		// Quests whose number rose at the last look and is still the same: the player goes on with them.
 		Map<String, Integer> stable = new HashMap<>();
-		for (Iterator<Map.Entry<String, Integer>> it = rising.entrySet().iterator(); it.hasNext(); )
+		for (var e : rising.entrySet())
 		{
-			Map.Entry<String, Integer> e = it.next();
 			if (!all && QuestProgress.number(questOf.get(e.getKey()), facts) == e.getValue())
 			{
 				stable.put(e.getKey(), e.getValue());
 			}
-			it.remove();
 		}
+		rising.clear();
 		Set<String> changed = new HashSet<>();
-		for (Map.Entry<String, Guide.Quest> e : questOf.entrySet())
+		for (var e : questOf.entrySet())
 		{
 			int n = QuestProgress.number(e.getValue(), facts);
 			Integer old = numbers.put(e.getKey(), n);
@@ -1494,28 +1411,28 @@ class Tracker
 		Map<String, Boolean> untouched = new HashMap<>();
 		for (int i = 0; i < ticks.length; i++)
 		{
-			Line l = route.lines.get(i);
-			if (l.kind == Line.Kind.TRAIN)
+			Line l = line(i);
+			if (l.isTraining())
 			{
-				done.set(i, ticks[i] == Tick.OPEN && !reopened.get(i) && l.level > 0 && facts.level(l.skill) >= l.level);
+				done.set(i, isOpen(i) && !reopened.get(i) && l.level > 0 && facts.level(l.skill) >= l.level);
 				continue;
 			}
-			if (l.kind == Line.Kind.STEP && l.task != null)
+			if (l.isStep() && l.task != null)
 			{
 				// A diary task: the game's own mark for it is exact, both ways.
 				boolean mark = QuestProgress.taskDone(l, facts);
 				diaryDone.set(i, mark);
-				done.set(i, mark && ticks[i] == Tick.OPEN && !reopened.get(i) && !(i == at && held));
+				done.set(i, mark && isOpen(i) && !reopened.get(i) && !(i == at && held));
 				not.set(i, !mark && ticks[i] == Tick.DONE && !game.get(i));
 				continue;
 			}
-			Guide.Quest q = l.kind == Line.Kind.STEP ? questOf.get(l.title) : null;
+			Guide.Quest q = l.isStep() ? questOf.get(l.title) : null;
 			if (q == null)
 			{
 				continue;
 			}
 			boolean ask = q.id != null && (all || changed.contains(l.title) || l.title.equals(here) || l.title.equals(asked) || again.contains(l.title));
-			if (ticks[i] == Tick.OPEN)
+			if (isOpen(i))
 			{
 				done.set(i, !reopened.get(i) && !(i == at && held)
 					&& (QuestProgress.shown(q, l.step, facts) || passed(i, q, facts) || (ask && finished.computeIfAbsent(q.id, facts::finished))));
@@ -1538,7 +1455,7 @@ class Tracker
 		BitSet back = (BitSet) not.clone();
 		back.and(seenNot);
 		seenNot = not;
-		for (int i = sure.nextSetBit(0); i >= 0; i = sure.nextSetBit(i + 1))
+		for (int i : sure.stream().toArray())
 		{
 			ticks[i] = Tick.DONE;
 			game.set(i);
@@ -1546,12 +1463,12 @@ class Tracker
 		}
 		int first = -1;
 		String doubt = null;
-		for (int i = back.nextSetBit(0); i >= 0; i = back.nextSetBit(i + 1))
+		for (int i : back.stream().toArray())
 		{
 			if (hand.get(i))
 			{
 				look.doubtful++;
-				doubt = route.lines.get(i).title;
+				doubt = line(i).title;
 				continue;
 			}
 			touch();
@@ -1564,7 +1481,7 @@ class Tracker
 		String words = null;
 		if (move && !held)
 		{
-			String title = first < 0 ? null : route.lines.get(first).title;
+			String title = first < 0 ? null : line(first).title;
 			if (first >= 0 && first < at && !Integer.valueOf(0).equals(turned.get(title)))
 			{
 				touch();
@@ -1573,37 +1490,25 @@ class Tracker
 				go(first, false);
 				words = "Went back: the game does not show " + title + " as done.";
 			}
-			else if (at < ticks.length && ticks[at] != Tick.OPEN)
+			else if (at < ticks.length && !isOpen(at))
 			{
-				Line left = route.lines.get(at);
+				Line left = line(at);
 				int end = route.endOfRun(at);
 				int next = todo(at);
-				Guide.Step last = next > 0 && next <= ticks.length ? route.lines.get(next - 1).step : null;
-				boolean goesOn = left.kind == Line.Kind.STEP && next < end && last != null;
+				Guide.Step last = next > 0 && next <= ticks.length ? line(next - 1).step : null;
+				boolean goesOn = left.isStep() && next < end && last != null;
 				// The player went on with this very quest past the place where the plan leaves it, and the game shows steps of a later part
 				// as done: stay with them. Back, or the end of that part, leads to where the plan itself goes on.
 				boolean past = false;
-				for (int i = left.kind == Line.Kind.STEP && stable.containsKey(left.title) ? sure.nextSetBit(end) : -1; i >= 0 && !past; i = sure.nextSetBit(i + 1))
+				for (int i = left.isStep() && stable.containsKey(left.title) ? sure.nextSetBit(end) : -1; i >= 0 && !past; i = sure.nextSetBit(i + 1))
 				{
-					past = route.lines.get(i).title.equals(left.title);
+					past = line(i).title.equals(left.title);
 				}
 				int on = past ? firstOpen(left.title) : -1;
 				go(next, false);
-				if (on > next)
-				{
-					touch();
-					turned.put(left.title, stable.get(left.title));
-					detour = detour < 0 ? next : detour;
-					detourStart = on;
-					detourEnd = route.endOfRun(on);
-					go(on, false);
-					look.followed = left.title;
-					words = "Now at " + left.title + ": you went on with it. What was skipped stays open. Back returns to the plan.";
-				}
-				else
-				{
-					words = goesOn ? "Moved on: " + left.title + " is done up to step " + last.n + "." : "Moved on: " + what(left) + " done.";
-				}
+				look.followed = on > next ? left.title : null;
+				words = on > next ? goOnWith(left.title, stable.get(left.title), on)
+					: goesOn ? "Moved on: " + left.title + " is done up to step " + last.n + "." : "Moved on: " + what(left) + " done.";
 			}
 			else if (at < ticks.length)
 			{
@@ -1611,14 +1516,8 @@ class Tracker
 				int line = quest == null ? -1 : firstOpen(quest);
 				if (line >= 0 && line != at)
 				{
-					touch();
-					turned.put(quest, stable.get(quest));
-					detour = detour < 0 ? at : detour;
-					detourStart = line;
-					detourEnd = route.endOfRun(line);
-					go(line, false);
 					look.followed = quest;
-					words = "Now at " + quest + ": you went on with it. What was skipped stays open. Back returns to the plan.";
+					words = goOnWith(quest, stable.get(quest), line);
 				}
 			}
 			if (look.followed == null && comeBack())
@@ -1636,17 +1535,25 @@ class Tracker
 		}
 		if (snapshot != null)
 		{
-			history.addLast(snapshot);
-			if (history.size() > UNDO)
-			{
-				history.removeFirst();
-			}
+			keep(snapshot);
 			snapshot = null;
 		}
 		corrected = words == null ? corrected : words;
 		look.words = words;
 		look.to = at;
 		return look;
+	}
+
+	/** The plan follows the player to this line, and comes back when that part is over. number: what the quest's number is now. @return the words for it */
+	private String goOnWith(String quest, Integer number, int line)
+	{
+		touch();
+		turned.put(quest, number);
+		detour = detour < 0 ? at : detour;
+		detourStart = line;
+		detourEnd = route.endOfRun(line);
+		go(line, false);
+		return "Now at " + quest + ": you went on with it. What was skipped stays open. Back returns to the plan.";
 	}
 
 	/** Before a look goes somewhere else by itself or opens a line again: keep how it was, for Undo. Ticks that the game proves are not kept for Undo. */
@@ -1663,16 +1570,16 @@ class Tracker
 		Set<String> any = new HashSet<>();
 		for (int i = ticks.length - 1; i >= 0; i--)
 		{
-			Line l = route.lines.get(i);
-			if (l.kind == Line.Kind.STEP)
+			Line l = line(i);
+			if (l.isStep())
 			{
 				any.add(l.title);
-				if (ticks[i] == Tick.OPEN)
+				if (isOpen(i))
 				{
 					open.add(l.title);
 				}
 			}
-			else if (l.kind == Line.Kind.PICKUP && ticks[i] == Tick.OPEN && !reopened.get(i) && !l.quests.isEmpty() && l.quests.stream().allMatch(q -> any.contains(q) && !open.contains(q)))
+			else if (l.isPickup() && isOpen(i) && !reopened.get(i) && !l.quests.isEmpty() && l.quests.stream().allMatch(q -> any.contains(q) && !open.contains(q)))
 			{
 				ticks[i] = Tick.DONE;
 				game.set(i);
@@ -1686,16 +1593,16 @@ class Tracker
 			boolean closed = true;
 			for (int i = route.firstLine(s); i < route.endLine(s); i++)
 			{
-				Line l = route.lines.get(i);
-				if (l.kind == Line.Kind.TRAVEL)
+				Line l = line(i);
+				if (l.isTravel())
 				{
-					travel = ticks[i] == Tick.OPEN && !reopened.get(i) && !(i == at && held) ? i : travel;
+					travel = isOpen(i) && !reopened.get(i) && !(i == at && held) ? i : travel;
 					continue;
 				}
 				others = true;
 				// What Quest Helper gets inside its quest is nothing to go there for: as in look(). What the player has just now is not
 				// counted, because it can be gone again by the time the plan gets there; advance passes such a journey on arrival.
-				closed &= ticks[i] != Tick.OPEN || (guided && l.inQuest);
+				closed &= !isOpen(i) || (guided && l.inQuest);
 			}
 			if (travel >= 0 && others && closed)
 			{
@@ -1718,10 +1625,10 @@ class Tracker
 			return null;
 		}
 		String found = null;
-		for (Map.Entry<String, Integer> e : stable.entrySet())
+		for (var e : stable.entrySet())
 		{
 			Guide.Quest q = questOf.get(e.getKey());
-			boolean shared = questOf.values().stream().anyMatch(o -> o != q && java.util.Objects.equals(o.varbit, q.varbit) && java.util.Objects.equals(o.varp, q.varp));
+			boolean shared = questOf.values().stream().anyMatch(o -> o != q && Objects.equals(o.varbit, q.varbit) && Objects.equals(o.varp, q.varp));
 			if (shared || e.getValue().equals(turned.get(e.getKey())) || firstOpen(e.getKey()) < 0)
 			{
 				continue;
@@ -1740,8 +1647,8 @@ class Tracker
 	{
 		for (int i = 0; i < ticks.length; i++)
 		{
-			Line l = route.lines.get(i);
-			if (l.kind == Line.Kind.STEP && ticks[i] == Tick.OPEN && l.title.equals(quest))
+			Line l = line(i);
+			if (l.isStep() && isOpen(i) && l.title.equals(quest))
 			{
 				return i;
 			}
@@ -1792,19 +1699,19 @@ class Tracker
 		{
 			return;
 		}
-		Line l = route.lines.get(line);
+		Line l = line(line);
 		remember();
-		for (int i = 0; i < line && l.kind == Line.Kind.STEP; i++)
+		for (int i = 0; i < line && l.isStep(); i++)
 		{
-			Line x = route.lines.get(i);
-			if (x.kind == Line.Kind.STEP && x.title.equals(l.title) && ticks[i] == Tick.OPEN)
+			Line x = line(i);
+			if (x.isStep() && x.title.equals(l.title) && isOpen(i))
 			{
 				ticks[i] = Tick.DONE;
 				hand.set(i);
 				reopened.clear(i);
 			}
 		}
-		if (ticks[line] != Tick.OPEN)
+		if (!isOpen(line))
 		{
 			reopened.set(line, game.get(line));
 			ticks[line] = Tick.OPEN;
@@ -1818,25 +1725,19 @@ class Tracker
 	/** Your place and ticks as one short line of text. The last two parts: which ticks are the game's, and which the player's own. */
 	String save()
 	{
-		BitSet own = new BitSet();
-		BitSet theirs = new BitSet();
-		for (int i = 0; i < ticks.length; i++)
-		{
-			theirs.set(i, byGame(i));
-			own.set(i, byHand(i));
-		}
-		return String.join(";", VERSION, String.valueOf(ticks.length), String.valueOf(at), bits(Tick.DONE), bits(Tick.SKIPPED),
-			Base64.getEncoder().encodeToString(theirs.toByteArray()), Base64.getEncoder().encodeToString(own.toByteArray()));
+		return String.join(";", VERSION, String.valueOf(ticks.length), String.valueOf(at), bits(i -> ticks[i] == Tick.DONE), bits(i -> ticks[i] == Tick.SKIPPED), bits(this::byGame), bits(this::byHand));
 	}
 
-	private String bits(Tick t)
+	private String bits(IntPredicate which)
 	{
 		BitSet b = new BitSet();
-		for (int i = 0; i < ticks.length; i++)
-		{
-			b.set(i, ticks[i] == t);
-		}
+		IntStream.range(0, ticks.length).filter(which).forEach(b::set);
 		return Base64.getEncoder().encodeToString(b.toByteArray());
+	}
+
+	private static BitSet bits(String saved)
+	{
+		return BitSet.valueOf(Base64.getDecoder().decode(saved));
 	}
 
 	/** @return false when the text is damaged or belongs to another route; nothing has changed then */
@@ -1856,12 +1757,12 @@ class Tracker
 		try
 		{
 			place = Integer.parseInt(p[2]);
-			done = BitSet.valueOf(Base64.getDecoder().decode(p[3]));
-			skipped = BitSet.valueOf(Base64.getDecoder().decode(p[4]));
+			done = bits(p[3]);
+			skipped = bits(p[4]);
 			if (p.length == 7)
 			{
-				theirs = BitSet.valueOf(Base64.getDecoder().decode(p[5]));
-				own = BitSet.valueOf(Base64.getDecoder().decode(p[6]));
+				theirs = bits(p[5]);
+				own = bits(p[6]);
 			}
 		}
 		catch (IllegalArgumentException e)
@@ -1880,7 +1781,7 @@ class Tracker
 			reopened.clear(i);
 		}
 		history.clear();
-		go(place, place < ticks.length && ticks[place] != Tick.OPEN);
+		go(place, place < ticks.length && !isOpen(place));
 		return true;
 	}
 }

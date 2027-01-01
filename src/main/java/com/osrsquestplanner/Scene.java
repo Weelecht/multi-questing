@@ -1,37 +1,21 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import com.google.common.primitives.Ints;
+import java.util.*;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
-import javax.inject.Inject;
-import javax.inject.Singleton;
-import net.runelite.api.Actor;
-import net.runelite.api.Client;
-import net.runelite.api.GameObject;
-import net.runelite.api.Item;
-import net.runelite.api.ItemComposition;
-import net.runelite.api.ItemContainer;
-import net.runelite.api.ItemLayer;
-import net.runelite.api.NPC;
-import net.runelite.api.NPCComposition;
-import net.runelite.api.ObjectComposition;
-import net.runelite.api.Perspective;
-import net.runelite.api.Player;
-import net.runelite.api.Tile;
-import net.runelite.api.TileItem;
-import net.runelite.api.TileObject;
-import net.runelite.api.WorldView;
-import net.runelite.api.coords.LocalPoint;
-import net.runelite.api.coords.WorldPoint;
+import javax.inject.*;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+import net.runelite.api.*;
+import net.runelite.api.coords.*;
 import net.runelite.api.gameval.InventoryID;
 
 /** The people, objects and items of the current step that are around the player now. Looked up again every game tick, on the client thread. */
 @Singleton // the plugin looks, and the overlays draw what it found
+@RequiredArgsConstructor(onConstructor_ = @Inject)
+@Accessors(fluent = true)
 class Scene
 {
 	private static final int AROUND_OBJECT = 12;
@@ -40,18 +24,27 @@ class Scene
 	private static final int AROUND_PERSON = 40;
 
 	private final Client client;
-	private List<NPC> people = Collections.emptyList();
-	private List<TileObject> objects = Collections.emptyList();
-	private List<Ground> items = Collections.emptyList();
-	private List<LocalPoint> places = Collections.emptyList();
+	@Getter
+	private List<NPC> people = List.of();
+	@Getter
+	private List<TileObject> objects = List.of();
+	/** What to pick up, wherever it lies on the floor you are on. */
+	@Getter
+	private List<Ground> items = List.of();
+	/** The tile of the step, more than once when a private copy of an area repeats it. Only on the floor you are on. */
+	@Getter
+	private List<LocalPoint> places = List.of();
 	/** Everything that lies on the ground around the player, kept up to date by the game's own events. */
 	private final Map<Tile, List<TileItem>> lying = new HashMap<>();
 	/** The monsters to kill for the thing that is to get now, the nearest few. */
-	private List<NPC> prey = Collections.emptyList();
+	@Getter
+	private List<NPC> prey = List.of();
 	/** One of that thing lies on the floor: the monsters are drawn thin meanwhile. */
+	@Getter
 	private boolean preyThin;
 
 	/** Something on the ground to pick up. */
+	@RequiredArgsConstructor
 	static class Ground
 	{
 		final ItemLayer layer;
@@ -60,63 +53,16 @@ class Scene
 		final String name;
 		/** Whether it is what the current line is about, and not something else to get here. */
 		final boolean now;
-
-		private Ground(ItemLayer layer, TileItem item, String name, boolean now)
-		{
-			this.layer = layer;
-			this.item = item;
-			this.name = name;
-			this.now = now;
-		}
-	}
-
-	@Inject
-	Scene(Client client)
-	{
-		this.client = client;
-	}
-
-	List<NPC> people()
-	{
-		return people;
-	}
-
-	List<TileObject> objects()
-	{
-		return objects;
-	}
-
-	/** What to pick up, wherever it lies on the floor you are on. */
-	List<Ground> items()
-	{
-		return items;
-	}
-
-	/** The tile of the step, more than once when a private copy of an area repeats it. Only on the floor you are on. */
-	List<LocalPoint> places()
-	{
-		return places;
-	}
-
-	/** Who to kill for what a monster drops: see hunt. */
-	List<NPC> prey()
-	{
-		return prey;
-	}
-
-	boolean preyThin()
-	{
-		return preyThin;
 	}
 
 	void clear()
 	{
-		prey = Collections.emptyList();
+		prey = List.of();
 		preyThin = false;
-		people = Collections.emptyList();
-		objects = Collections.emptyList();
-		items = Collections.emptyList();
-		places = Collections.emptyList();
+		people = List.of();
+		objects = List.of();
+		items = List.of();
+		places = List.of();
 	}
 
 	void appeared(Tile tile, TileItem item)
@@ -148,14 +94,26 @@ class Scene
 		{
 			return;
 		}
+		every(view, this::readGround);
+	}
+
+	/** Every tile of the area that the game has loaded, also those under a bridge. */
+	static void every(WorldView view, Consumer<Tile> look)
+	{
 		for (Tile[][] floor : view.getScene().getTiles())
 		{
 			for (Tile[] row : floor)
 			{
 				for (Tile t : row)
 				{
-					readGround(t);
-					readGround(t == null ? null : t.getBridge());
+					if (t != null)
+					{
+						look.accept(t);
+					}
+					if (t != null && t.getBridge() != null)
+					{
+						look.accept(t.getBridge());
+					}
 				}
 			}
 		}
@@ -163,7 +121,7 @@ class Scene
 
 	private void readGround(Tile t)
 	{
-		if (t != null && t.getGroundItems() != null)
+		if (t.getGroundItems() != null)
 		{
 			t.getGroundItems().forEach(i -> appeared(t, i));
 		}
@@ -224,20 +182,11 @@ class Scene
 			return;
 		}
 		int[] wantedObjects = step == null ? new int[0] : step.objects;
-		List<LocalPoint> at = new ArrayList<>();
+		List<LocalPoint> at = line.spot.tiles(view);
 		List<TileObject> things = new ArrayList<>();
-		for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(line.spot.x, line.spot.y, line.spot.plane)))
+		if (wantedObjects.length > 0)
 		{
-			LocalPoint p = LocalPoint.fromWorld(view, w);
-			if (p == null || w.getPlane() != view.getPlane())
-			{
-				continue;
-			}
-			at.add(p);
-			if (wantedObjects.length > 0)
-			{
-				search(view.getScene().getTiles()[w.getPlane()], p, wantedObjects, things);
-			}
+			at.forEach(p -> search(view, p, wantedObjects, AROUND_OBJECT, things));
 		}
 		places = at;
 		objects = things;
@@ -269,22 +218,7 @@ class Scene
 		if ((shop.objects.length > 0 || shop.works != null) && at != null)
 		{
 			List<TileObject> things = new ArrayList<>(objects);
-			works = shop.works;
-			try
-			{
-				for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(at.x, at.y, at.plane)))
-				{
-					LocalPoint p = LocalPoint.fromWorld(view, w);
-					if (p != null && w.getPlane() == view.getPlane())
-					{
-						search(view.getScene().getTiles()[w.getPlane()], p, shop.objects, things);
-					}
-				}
-			}
-			finally
-			{
-				works = null;
-			}
+			search(view, at, shop, AROUND_OBJECT, things);
 			objects = things;
 		}
 	}
@@ -304,23 +238,8 @@ class Scene
 		if ((kind.objects.length > 0 || kind.works != null) && view.getScene() != null)
 		{
 			List<TileObject> things = new ArrayList<>();
-			works = kind.works;
-			try
-			{
-				for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(here.x, here.y, here.plane)))
-				{
-					LocalPoint p = LocalPoint.fromWorld(view, w);
-					if (p != null && w.getPlane() == view.getPlane())
-					{
-						// By its menu every object in reach has to be asked: not as far as for a number.
-						search(view.getScene().getTiles()[w.getPlane()], p, kind.objects, things, kind.works != null ? BY_MENU : IN_SIGHT);
-					}
-				}
-			}
-			finally
-			{
-				works = null;
-			}
+			// By its menu every object in reach has to be asked: not as far as for a number.
+			search(view, here, kind, kind.works != null ? BY_MENU : IN_SIGHT, things);
 			for (TileObject o : things)
 			{
 				best = nearer(best, o.getLocalLocation(), here);
@@ -346,7 +265,7 @@ class Scene
 		{
 			return best;
 		}
-		Spot s = new Spot(w.getX(), w.getY(), w.getPlane());
+		Spot s = Spot.of(w);
 		return s.distance(here) <= IN_SIGHT && (best == null || s.distance(here) < best.distance(here)) ? s : best;
 	}
 
@@ -362,7 +281,7 @@ class Scene
 			return true;
 		}
 		WorldPoint w = WorldPoint.fromLocalInstance(client, n.getLocalLocation());
-		return w != null && new Spot(w.getX(), w.getY(), w.getPlane()).distance(at) <= AROUND_PERSON;
+		return w != null && Spot.of(w).distance(at) <= AROUND_PERSON;
 	}
 
 	private List<Ground> ground(WorldView view, int[] take, Line line, List<Line> toGet)
@@ -377,7 +296,7 @@ class Scene
 		wanted.addAll(now);
 		if (wanted.isEmpty())
 		{
-			return Collections.emptyList();
+			return List.of();
 		}
 		List<Ground> out = new ArrayList<>();
 		lying.forEach((t, on) ->
@@ -407,13 +326,22 @@ class Scene
 		}
 	}
 
-	private void search(Tile[][] tiles, LocalPoint p, int[] objectIds, List<TileObject> things)
+	private void search(WorldView view, Spot at, Guide.Shop shop, int around, List<TileObject> things)
 	{
-		search(tiles, p, objectIds, things, AROUND_OBJECT);
+		works = shop.works;
+		try
+		{
+			at.tiles(view).forEach(p -> search(view, p, shop.objects, around, things));
+		}
+		finally
+		{
+			works = null;
+		}
 	}
 
-	private void search(Tile[][] tiles, LocalPoint p, int[] objectIds, List<TileObject> things, int around)
+	private void search(WorldView view, LocalPoint p, int[] objectIds, int around, List<TileObject> things)
 	{
+		Tile[][] tiles = view.getScene().getTiles()[view.getPlane()];
 		for (int x = Math.max(0, p.getSceneX() - around); x <= p.getSceneX() + around && x < tiles.length; x++)
 		{
 			for (int y = Math.max(0, p.getSceneY() - around); y <= p.getSceneY() + around && y < tiles[x].length; y++)
@@ -510,12 +438,12 @@ class Scene
 			return false;
 		}
 		WorldPoint w = WorldPoint.fromLocalInstance(client, n.getLocalLocation());
-		return w != null && new Spot(w.getX(), w.getY(), w.getPlane()).distance(spot) <= AROUND_PERSON;
+		return w != null && Spot.of(w).distance(spot) <= AROUND_PERSON;
 	}
 
 	private static boolean has(int[] ids, int id)
 	{
-		return IntStream.of(ids).anyMatch(i -> i == id);
+		return Ints.contains(ids, id);
 	}
 
 	/** The places in the inventory. */

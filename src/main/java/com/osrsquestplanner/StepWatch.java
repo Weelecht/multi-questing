@@ -1,6 +1,7 @@
 package com.osrsquestplanner;
 
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Watches which step Quest Helper shows, to notice that a visit is over before the quest's own number tells. No RuneLite in here.
@@ -28,6 +29,7 @@ class StepWatch
 	private int steady;
 
 	/** Where Quest Helper is in the part of the quest around one line. */
+	@RequiredArgsConstructor
 	static class Place
 	{
 		static final Place UNKNOWN = new Place(-1, false);
@@ -36,12 +38,6 @@ class StepWatch
 		final int line;
 		/** Whether it is that one step and no other. */
 		final boolean exact;
-
-		private Place(int line, boolean exact)
-		{
-			this.line = line;
-			this.exact = exact;
-		}
 	}
 
 	/**
@@ -52,7 +48,7 @@ class StepWatch
 	{
 		steady = now != null && now.equals(words) ? steady + 1 : 0;
 		words = now;
-		Line line = at < route.lines.size() ? route.lines.get(at) : null;
+		Line line = at < route.lines.size() ? route.line(at) : null;
 		int[] seen = now == null || steady < STEADY || line == null || line.quest == null ? null : line.quest.seen.get(key(now));
 		if (seen == null || seen.length < 3 || seen[2] != 1)
 		{
@@ -61,7 +57,7 @@ class StepWatch
 		int end = route.endOfRun(at);
 		for (int i = route.startOfRun(at); i < end; i++)
 		{
-			Guide.Step s = route.lines.get(i).step;
+			Guide.Step s = route.line(i).step;
 			if (s != null && s.n >= seen[0] && s.n <= seen[1])
 			{
 				return i > at && steady < CERTAIN && route.lines.subList(at, i).stream().anyMatch(Next::dangerous) ? Place.UNKNOWN : new Place(i, seen[0] == seen[1]);
@@ -73,23 +69,23 @@ class StepWatch
 	/** Once a tick. words: the text of the step that Quest Helper shows for this quest, or null. */
 	Sign tick(Route route, int at, String words)
 	{
-		Line now = at < route.lines.size() ? route.lines.get(at) : null;
-		if (now == null || now.kind != Line.Kind.STEP || now.quest == null)
+		Line now = at < route.lines.size() ? route.line(at) : null;
+		if (now == null || !now.isStep() || now.quest == null)
 		{
 			first = null;
 			return Sign.NONE;
 		}
 		int end = route.endOfRun(at);
 		// The same visit as long as its last line is the same, also when lines in it get ticked.
-		if (route.lines.get(end - 1) != first)
+		if (route.line(end - 1) != first)
 		{
-			first = route.lines.get(end - 1);
+			first = route.line(end - 1);
 			inside = false;
 			wavered = false;
 			beyond = 0;
 		}
 		int start = at;
-		while (start > 0 && route.lines.get(start - 1).kind == Line.Kind.STEP && route.lines.get(start - 1).title.equals(now.title))
+		while (start > 0 && route.line(start - 1).isStep() && route.line(start - 1).title.equals(now.title))
 		{
 			start--;
 		}
@@ -97,7 +93,7 @@ class StepWatch
 		int high = 0;
 		for (int i = start; i < end; i++)
 		{
-			Guide.Step s = route.lines.get(i).step;
+			Guide.Step s = route.line(i).step;
 			if (s != null)
 			{
 				low = Math.min(low, s.n);

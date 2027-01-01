@@ -1,8 +1,6 @@
 package com.osrsquestplanner;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 import net.runelite.api.gameval.ItemID;
 
 /**

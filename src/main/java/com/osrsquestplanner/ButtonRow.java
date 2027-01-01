@@ -1,19 +1,10 @@
 package com.osrsquestplanner;
 
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.FontMetrics;
-import java.awt.Graphics2D;
-import java.awt.Point;
-import java.awt.Rectangle;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
-import net.runelite.client.ui.overlay.components.LayoutableRenderableEntity;
+import java.awt.*;
+import java.util.*;
 
 /** The top of the box in one line: what it is about, and small buttons on the right. A name that is too long is cut; the side panel has it in full. RuneLite has no buttons for boxes on screen, so this only draws them; StepOverlay hears the click. */
-class ButtonRow implements LayoutableRenderableEntity
+class ButtonRow extends Row
 {
 	private static final int GAP = 3;
 	private static final int BELOW = 2;
@@ -22,7 +13,6 @@ class ButtonRow implements LayoutableRenderableEntity
 	private static final int LEAST = 16;
 	private static final Color FACE = new Color(30, 70, 45);
 	private static final Color FACE_LIT = new Color(45, 110, 68);
-	private static final Color EDGE = new Color(110, 220, 120);
 	/** A button that does nothing right now. */
 	private static final Color FACE_OFF = new Color(48, 48, 48);
 	private static final Color EDGE_OFF = new Color(105, 105, 105);
@@ -33,7 +23,6 @@ class ButtonRow implements LayoutableRenderableEntity
 	private static final Color EDGE_CALM = new Color(140, 140, 140);
 	/** A button that draws the eye goes from its own colour to this one and back, slowly and without a jump: no blinking. */
 	static final Color BRIGHT = new Color(200, 150, 30);
-	private static final Color EDGE_BRIGHT = new Color(240, 220, 100);
 	/** Milliseconds for one such round. */
 	static final int PULSE = 1200;
 
@@ -44,7 +33,6 @@ class ButtonRow implements LayoutableRenderableEntity
 	private final Set<String> calm = new HashSet<>();
 	private String pulsing;
 	private long now;
-	private final Rectangle bounds = new Rectangle();
 	/** Seen from the corner of the box. Known after drawing. */
 	private final Map<String, Rectangle> buttons = new LinkedHashMap<>();
 
@@ -108,12 +96,8 @@ class ButtonRow implements LayoutableRenderableEntity
 			all += width(name, m) + GAP;
 		}
 		int x = bounds.x + bounds.width - all + GAP;
-		String words = HeaderRow.fit(title, m, bounds.width - all - GAP);
-		g.setColor(Color.BLACK);
-		g.drawString(words, bounds.x + 1, bounds.y + 1 + m.getAscent() + 1);
-		g.setColor(titleColour);
-		g.drawString(words, bounds.x, bounds.y + 1 + m.getAscent());
-		for (Map.Entry<String, Rectangle> e : buttons.entrySet())
+		write(g, fit(title, m, bounds.width - all - GAP), titleColour, bounds.x, bounds.y + 1 + m.getAscent());
+		for (var e : buttons.entrySet())
 		{
 			String name = e.getKey();
 			Rectangle b = e.getValue();
@@ -124,7 +108,7 @@ class ButtonRow implements LayoutableRenderableEntity
 			boolean still = calm.contains(name);
 			g.setColor(grey ? FACE_OFF : name.equals(lit) ? still ? FACE_CALM_LIT : FACE_LIT : eye ? pulse(still ? FACE_CALM : FACE, now) : still ? FACE_CALM : FACE);
 			g.fill(b);
-			g.setColor(grey ? EDGE_OFF : eye ? EDGE_BRIGHT : still ? EDGE_CALM : EDGE);
+			g.setColor(grey ? EDGE_OFF : eye ? Colours.BANK : still ? EDGE_CALM : Colours.GOOD);
 			g.draw(b);
 			g.setColor(grey ? WORDS_OFF : Color.WHITE);
 			g.drawString(label(name), b.x + (b.width - m.stringWidth(label(name))) / 2, b.y + (h - m.getHeight()) / 2 + m.getAscent());
@@ -132,6 +116,21 @@ class ButtonRow implements LayoutableRenderableEntity
 		}
 		bounds.height = h + BELOW;
 		return bounds.getSize();
+	}
+
+	/** As much of a text as there is room for. */
+	static String fit(String s, FontMetrics m, int width)
+	{
+		if (m.stringWidth(s) <= width)
+		{
+			return s;
+		}
+		int n = s.length();
+		while (n > 0 && m.stringWidth(s.substring(0, n) + "...") > width)
+		{
+			n--;
+		}
+		return s.substring(0, n).trim() + "...";
 	}
 
 	private static int width(String name, FontMetrics m)
@@ -155,23 +154,5 @@ class ButtonRow implements LayoutableRenderableEntity
 	Rectangle button(String name)
 	{
 		return buttons.get(name);
-	}
-
-	@Override
-	public Rectangle getBounds()
-	{
-		return bounds;
-	}
-
-	@Override
-	public void setPreferredLocation(Point at)
-	{
-		bounds.setLocation(at);
-	}
-
-	@Override
-	public void setPreferredSize(Dimension size)
-	{
-		bounds.width = size.width;
 	}
 }

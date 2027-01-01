@@ -1,14 +1,11 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
+import java.util.stream.*;
+import lombok.*;
 
 /** Everything to say about the current line, for the box on screen and the side panel. No RuneLite in here. */
+@RequiredArgsConstructor
 class Shown
 {
 	static final String HOME = "Your own house";
@@ -48,7 +45,7 @@ class Shown
 
 		Need(String name, int quantity, boolean maybe, int[] ids, Bag bag)
 		{
-			this(name, quantity, maybe, false, ids, bag);
+			this(name, quantity, maybe, false, false, ids, bag, false);
 		}
 
 		/** One thing of a bank visit's list. */
@@ -58,21 +55,11 @@ class Shown
 			note = row.why.isEmpty() ? null : row.why;
 		}
 
-		Need(String name, int quantity, boolean maybe, boolean here, int[] ids, Bag bag)
-		{
-			this(name, quantity, maybe, here, false, ids, bag);
-		}
-
 		/** One thing that a step asks for. */
 		Need(Guide.Item i, Bag bag)
 		{
-			this(i.name, i.quantity, i.maybe, i.here, i.wear, i.ids, bag);
+			this(i.name, i.quantity, i.maybe, i.here, i.wear, i.ids, bag, false);
 			forWear = i.wear || i.set != null;
-		}
-
-		private Need(String name, int quantity, boolean maybe, boolean here, boolean toWear, int[] ids, Bag bag)
-		{
-			this(name, quantity, maybe, here, toWear, ids, bag, false);
 		}
 
 		/** ready: it is there whatever the item numbers say, as the runes of a spell are. */
@@ -88,7 +75,7 @@ class Shown
 			owned = ready ? quantity : bag.owned(ids);
 			worn = bag.worn(ids);
 			known = ready || ids.length > 0;
-			pieces = Collections.emptyList();
+			pieces = List.of();
 		}
 
 		/** Things that are worn together, as one line: "Ardougne knight disguise". */
@@ -99,27 +86,13 @@ class Shown
 			quantity = 1;
 			maybe = false;
 			known = true;
-			boolean quest = true;
-			boolean put = false;
-			int all = 0;
-			int on = 0;
-			Bag.Have worst = Bag.Have.CARRIED;
-			for (Need p : pieces)
-			{
-				quest &= p.here;
-				put |= p.toWear;
-				all = Bag.plus(all, p.owned);
-				on += p.isWorn() ? 1 : 0;
-				// What the quest still hands out is not missing.
-				Bag.Have h = p.inQuest() ? Bag.Have.CARRIED : p.have;
-				worst = h != Bag.Have.UNKNOWN && h.compareTo(worst) > 0 ? h : worst;
-			}
-			here = quest;
-			toWear = put;
+			here = pieces.stream().allMatch(p -> p.here);
+			toWear = pieces.stream().anyMatch(p -> p.toWear);
 			forWear = true;
-			owned = all;
-			worn = on;
-			have = worst;
+			owned = pieces.stream().map(p -> p.owned).reduce(0, Bag::plus);
+			worn = (int) pieces.stream().filter(Need::isWorn).count();
+			// What the quest still hands out is not missing.
+			have = pieces.stream().filter(p -> !p.inQuest() && p.have != Bag.Have.UNKNOWN).map(p -> p.have).max(Comparator.naturalOrder()).orElse(Bag.Have.CARRIED);
 			// "Ardougne knight helm" in the "Ardougne knight disguise" is the helm; "Steel platelegs" there the platelegs.
 			// "Robe of Elidinis (top)" in the "Robe of Elidinis" is the top.
 			String whole = name + " ";
@@ -184,6 +157,11 @@ class Shown
 			return name.equals(i.name) || pieces.stream().anyMatch(p -> p.name.equals(i.name));
 		}
 
+		private boolean same(Need o)
+		{
+			return have == o.have && owned == o.owned && wear == o.wear && name.equals(o.name) && state(true).equals(o.state(true));
+		}
+
 		/** All of it is worn or held. */
 		boolean isWorn()
 		{
@@ -210,7 +188,7 @@ class Shown
 		/** For a set: the pieces that are not on, by where they are. */
 		private Map<Where, List<String>> off()
 		{
-			Map<Where, List<String>> out = new java.util.EnumMap<>(Where.class);
+			Map<Where, List<String>> out = new EnumMap<>(Where.class);
 			for (Need p : pieces)
 			{
 				if (!p.isWorn())
@@ -317,7 +295,7 @@ class Shown
 				return null;
 			}
 			List<String> said = new ArrayList<>();
-			for (Map.Entry<Where, List<String>> e : off.entrySet())
+			for (var e : off.entrySet())
 			{
 				List<String> n = e.getValue();
 				String names = n.size() > 3 ? n.size() + " pieces" : n.size() == 1 ? n.get(0) : String.join(", ", n.subList(0, n.size() - 1)) + " and " + n.get(n.size() - 1);
@@ -344,6 +322,8 @@ class Shown
 	}
 
 	/** Who guides inside the quest now. */
+	@RequiredArgsConstructor
+	@EqualsAndHashCode
 	static class Lead
 	{
 		static final Lead OURS = new Lead(false, null, false, null, false, null);
@@ -370,57 +350,32 @@ class Shown
 		{
 			this(helper, open, helper && open == null, open, paused, chosen, probablyOver, fallback);
 		}
-
-		Lead(boolean helper, String quest, boolean told, String open, boolean paused, String chosen, boolean probablyOver, String fallback)
-		{
-			this.helper = helper;
-			this.quest = quest;
-			this.told = told;
-			this.open = open;
-			this.paused = paused;
-			this.chosen = chosen;
-			this.probablyOver = probablyOver;
-			this.fallback = fallback;
-		}
-
-		private boolean same(Lead o)
-		{
-			return helper == o.helper && told == o.told && paused == o.paused && probablyOver == o.probablyOver && Objects.equals(quest, o.quest) && Objects.equals(open, o.open) && Objects.equals(chosen, o.chosen) && Objects.equals(fallback, o.fallback);
-		}
 	}
 
 	/** What the Stuck button has found out, for the box: places to choose from, or a move that can be taken back. See Stuck. */
+	@RequiredArgsConstructor
+	@EqualsAndHashCode
 	static class Where
 	{
-		static final Where NONE = new Where(null, Collections.emptyList(), false, Collections.emptyList());
+		static final Where NONE = new Where(null, List.of(), false, List.of());
 
 		/** Over the places, or beside the button that takes a move back; null for nothing. */
 		final String words;
 		/** The places, such as "Monkey Madness I, step 7". */
 		final List<String> places;
-		/** What to do there, for the words beside the mouse. */
-		final List<String> tips;
 		/** The plan was moved, and one press takes that back. */
 		final boolean undo;
-
-		Where(String words, List<String> places, boolean undo, List<String> tips)
-		{
-			this.words = words;
-			this.places = places;
-			this.undo = undo;
-			this.tips = tips;
-		}
-
-		boolean same(Where o)
-		{
-			return undo == o.undo && Objects.equals(words, o.words) && places.equals(o.places);
-		}
+		/** What to do there, for the words beside the mouse. */
+		@EqualsAndHashCode.Exclude
+		final List<String> tips;
 	}
 
 	/**
 	 * The Switch button of the box and the side panel, as the plugin sees it at this moment. It only says Switch while Quest Helper is not
 	 * on the quest of the plan. At all other times it is the Stuck button, which looks where the player is.
 	 */
+	@RequiredArgsConstructor
+	@EqualsAndHashCode
 	static class Switch
 	{
 		static final Switch NONE = new Switch(null, false, false, null);
@@ -441,24 +396,10 @@ class Shown
 			this(quest, due, flash, said, quest == null || !due);
 		}
 
-		Switch(String quest, boolean due, boolean flash, String said, boolean stuck)
-		{
-			this.quest = quest;
-			this.due = due;
-			this.flash = flash;
-			this.said = said;
-			this.stuck = stuck;
-		}
-
 		/** What the button says. */
 		String label()
 		{
 			return stuck ? StepOverlay.STUCK : StepOverlay.SWITCH;
-		}
-
-		boolean same(Switch o)
-		{
-			return due == o.due && flash == o.flash && stuck == o.stuck && Objects.equals(quest, o.quest) && Objects.equals(said, o.said);
 		}
 	}
 
@@ -486,8 +427,6 @@ class Shown
 	final int danger;
 	/** The monsters of the step in the box; while Quest Helper guides, of this whole part of the quest. Those to kill come first. */
 	final List<Guide.Foe> foes;
-	/** The same. */
-	final List<Guide.Foe> allFoes;
 	/** Whether this step is a fight; while Quest Helper guides, whether there is one in this part. */
 	final boolean fight;
 	/** While Quest Helper guides: whether the one step to do now is dangerous, where foes and fight are about the whole part. Set by the plugin. */
@@ -530,7 +469,7 @@ class Shown
 	 */
 	Needs ahead = Needs.NOTHING;
 	/** What the step, or this part of the quest, only gathers, and how many of it are there: see Gather. */
-	List<Gather.Count> gathered = Collections.emptyList();
+	List<Gather.Count> gathered = List.of();
 	/** Whether the player stands at a bank or has it open: then is the moment to take things out. Set by the plugin. */
 	boolean atBank;
 	/** The Switch button. Set by the plugin, which knows what Quest Helper said. */
@@ -549,29 +488,6 @@ class Shown
 	int listTo = -1;
 	/** For every thing the player has: when the route needs it, and what can go into the bank. Set by the plugin; null when that is switched off. */
 	Stock stock;
-
-	private Shown(Lead lead, Line line, String title, String number, int stops, String place, String text, String until, int danger, List<Guide.Foe> foes, List<Guide.Foe> allFoes, boolean fight, String about, String way, List<Need> needs, List<String> answers, String check, Next next)
-	{
-		this.lead = lead;
-		this.until = until;
-		this.line = line;
-		this.title = title;
-		this.number = number;
-		this.stops = stops;
-		this.place = place;
-		this.stop = "Stop " + number.substring(0, number.indexOf('.')) + " of " + stops + ": " + place;
-		this.text = text;
-		this.danger = danger;
-		this.foes = foes;
-		this.allFoes = allFoes;
-		this.fight = fight;
-		this.about = about;
-		this.way = way;
-		this.needs = needs;
-		this.answers = answers;
-		this.check = check;
-		this.next = next;
-	}
 
 	/** @return null at the end of the route */
 	static Shown of(Tracker t, Bag bag, Spot here)
@@ -601,13 +517,13 @@ class Shown
 		Line led = lead.helper ? t.led() : null;
 		// Also while the route is paused: no step of ours comes up inside a quest that Quest Helper has.
 		// Not for a line with our own text only, such as a task of a diary: see PlannerRoutePlugin.lead.
-		boolean part = (lead.helper || (lead.paused && !l.helpers.isEmpty())) && !looking && (l.kind != Line.Kind.STEP || l.step != null);
+		boolean part = (lead.helper || (lead.paused && !l.helpers.isEmpty())) && !looking && (!l.isStep() || l.step != null);
 		int start = part ? t.route.startOfRun(t.position()) : t.position();
-		Line head = t.route.lines.get(start);
+		Line head = t.route.line(start);
 		RouteFile.Stop stop = t.route.stop(head);
 		Spot spot = l.spot;
 		List<Need> needs = new ArrayList<>();
-		if (l.kind == Line.Kind.PICKUP)
+		if (l.isPickup())
 		{
 			needs.add(new Need(l.item, Math.max(l.quantity, l.stock), false, l.has(), bag));
 			// What it is made from and with, each with whether it is there. Not when that is only one way of several, and not under
@@ -625,7 +541,7 @@ class Shown
 			}
 		}
 		// A bank visit: its list is what the game shows to be needed up to the next one, not the plan alone.
-		Needs take = l.kind == Line.Kind.BANK ? Needs.of(t, Needs.have(bag), t.position(), null) : null;
+		Needs take = l.isBank() ? Needs.of(t, Needs.have(bag), t.position(), null) : null;
 		if (take != null)
 		{
 			// Not what the player owns none of and nobody accounts for: a quest may hand it out, and the side panel says so.
@@ -641,7 +557,7 @@ class Shown
 		// Every step of the part, ticked or not: what is shown must not change with our own count of the steps.
 		for (int i = start; i < end; i++)
 		{
-			Line line = t.route.lines.get(i);
+			Line line = t.route.line(i);
 			Guide.Step step = line.step;
 			if (step == null)
 			{
@@ -653,7 +569,7 @@ class Shown
 			{
 				// A step that made something, as the game showed, and is ticked is behind the player, also when what it made is used up since.
 				// A piece of a set stays, also one that the quest still hands out: the line of the set counts all its pieces.
-				for (Guide.Item x : made.items(line, t.tick(i) != Tracker.Tick.OPEN && made.was(line)))
+				for (Guide.Item x : made.items(line, !t.isOpen(i) && made.was(line)))
 				{
 					Guide.Item old = items.get(x.name);
 					if (x.here && x.set == null)
@@ -675,27 +591,19 @@ class Shown
 			}
 		}
 		needs.addAll(Need.list(items.values(), bag, part));
-		List<Guide.Foe> met = sorted(foes.values());
-		String check = null;
-		if (head.visit >= 0)
-		{
-			List<String> checks = new ArrayList<>();
-			for (RouteFile.Goal g : stop.visits.get(head.visit).check)
-			{
-				checks.add(g.skill + " " + g.level);
-			}
-			check = checks.isEmpty() ? null : String.join(", ", checks);
-		}
-		Shown shown = new Shown(lead, l, l.title, stop.n + "." + (start - t.route.firstLine(head.stop) + 1), t.route.file.stops.get(t.route.stops() - 1).n, l.home ? HOME : stop.place + (stop.area.isEmpty() || stop.area.equals(stop.place) ? "" : ", " + stop.area), take != null ? take.words() : l.kind == Line.Kind.TRAVEL ? journey(t, l) : led != null ? led.text : l.text, part && l.kind == Line.Kind.STEP ? t.route.lines.get(end - 1).text : null,
-			l.quest == null || l.quest.danger == null ? -1 : l.quest.danger, met, met, fight,
+		String check = head.visit < 0 ? "" : stop.visits.get(head.visit).check.stream().map(g -> g.skill + " " + g.level).collect(Collectors.joining(", "));
+		int stops = t.route.file.stops.get(t.route.stops() - 1).n;
+		String place = l.home ? HOME : stop.place + (stop.area.isEmpty() || stop.area.equals(stop.place) ? "" : ", " + stop.area);
+		Shown shown = new Shown(lead, l, l.title, "Stop " + stop.n + " of " + stops + ": " + place, stop.n + "." + (start - t.route.firstLine(head.stop) + 1), stops, place, take != null ? take.words() : l.isTravel() ? journey(t, l) : led != null ? led.text : l.text, part && l.isStep() ? t.route.line(end - 1).text : null,
+			l.quest == null || l.quest.danger == null ? -1 : l.quest.danger, sorted(foes.values()), fight,
 			spot == null || spot.exact ? null : "The place is approximate" + (spot.near == null || spot.near.isEmpty() ? "." : ": about here, " + spot.near + "."),
-			spot == null ? null : spot.from(here), Collections.unmodifiableList(needs), l.step == null ? Collections.emptyList() : l.step.chat, check,
+			spot == null ? null : spot.from(here), Collections.unmodifiableList(needs), l.step == null ? List.of() : l.step.chat, check.isEmpty() ? null : check,
 			led != null && led != l ? Next.then(l) : Next.of(t, bag, part, theirs, needs));
-		Line goal = l.kind == Line.Kind.TRAVEL ? t.target() : null;
+		Line goal = l.isTravel() ? t.target() : null;
 		shown.heading = goal == null ? l.title : goal.title;
 		shown.ahead = take != null ? take : Needs.NOTHING;
 		// Also the list of something to make, which names what it is made from and with.
-		if (l.kind == Line.Kind.STEP || (l.kind == Line.Kind.PICKUP && !l.guess && !l.uses.isEmpty()))
+		if (l.isStep() || (l.isPickup() && !l.guess && !l.uses.isEmpty()))
 		{
 			shown.listFrom = start;
 			shown.listTo = end;
@@ -710,7 +618,7 @@ class Shown
 	static String journey(Tracker t, Line l)
 	{
 		Line to = t.target();
-		if (to == null || to == l || to.kind != Line.Kind.STEP)
+		if (to == null || to == l || !to.isStep())
 		{
 			return l.text;
 		}
@@ -718,7 +626,7 @@ class Shown
 		List<String> how = new ArrayList<>();
 		for (int i = t.position(); i < t.targetAt(); i = t.todo(i + 1))
 		{
-			RouteFile.Stop from = t.route.stop(t.route.lines.get(i));
+			RouteFile.Stop from = t.route.stop(t.route.line(i));
 			how.add(from.travel != null ? from.travel : "by boat");
 		}
 		Guide.Step step = to.step;
@@ -770,7 +678,7 @@ class Shown
 	 */
 	String helperLine()
 	{
-		if (until != null || (line.kind != Line.Kind.TRAVEL && line.step != null))
+		if (until != null || (!line.isTravel() && line.step != null))
 		{
 			return null;
 		}
@@ -822,16 +730,13 @@ class Shown
 	/** The needs that ask for something: in the bank, missing, or to put on. The others are one line, see have. */
 	List<Need> lacking(boolean bankSeen)
 	{
-		List<Need> out = new ArrayList<>();
-		needs.stream().filter(n -> !HAVE.equals(n.state(bankSeen))).forEach(out::add);
-		return out;
+		return needs.stream().filter(n -> !HAVE.equals(n.state(bankSeen))).collect(Collectors.toList());
 	}
 
 	/** "Have: Rope, 2 Plank", or null. */
 	String have(boolean bankSeen)
 	{
-		List<String> out = new ArrayList<>();
-		needs.stream().filter(n -> HAVE.equals(n.state(bankSeen))).forEach(n -> out.add(n.label()));
+		List<String> out = needs.stream().filter(n -> HAVE.equals(n.state(bankSeen))).map(Need::label).collect(Collectors.toList());
 		return out.isEmpty() ? null : "Have: " + String.join(", ", out.subList(0, Math.min(MOST_HAVE, out.size()))) + (out.size() > MOST_HAVE ? " and " + (out.size() - MOST_HAVE) + " more" : "");
 	}
 
@@ -871,7 +776,7 @@ class Shown
 
 	String itemsHeading()
 	{
-		return line.kind == Line.Kind.BANK ? BankStep.TAKE : until != null ? BRING : ITEMS;
+		return line.isBank() ? BankStep.TAKE : until != null ? BRING : ITEMS;
 	}
 
 	/** "Goblin mail: 2 of 3" for each thing that is gathered here, as one text. */
@@ -893,7 +798,7 @@ class Shown
 	/** Something to get that is in the bank already. Only when the route says how many are needed: else the planner may have counted the bank. */
 	boolean inBank()
 	{
-		return line.kind == Line.Kind.PICKUP && line.stock > 0 && needs.get(0).have == Bag.Have.BANK;
+		return line.isPickup() && line.stock > 0 && needs.get(0).have == Bag.Have.BANK;
 	}
 
 	/** Whether the marks in the game are ours. */
@@ -915,18 +820,10 @@ class Shown
 	/** Whether two of these look the same, apart from the way to go. */
 	boolean same(Shown o)
 	{
-		if (o == null || line != o.line || !toSwitch.same(o.toSwitch) || !where.same(o.where) || !Objects.equals(pet, o.pet) || !Objects.equals(close, o.close) || !text.equals(o.text) || atBank != o.atBank || !said().equals(o.said()) || !goal.same(o.goal) || !Objects.equals(coins, o.coins) || !Objects.equals(until, o.until) || !Objects.equals(now, o.now) || !lead.same(o.lead) || (next == null ? o.next != null : !next.same(o.next)) || needs.size() != o.needs.size())
-		{
-			return false;
-		}
-		for (int i = 0; i < needs.size(); i++)
-		{
-			if (needs.get(i).have != o.needs.get(i).have || needs.get(i).owned != o.needs.get(i).owned || needs.get(i).wear != o.needs.get(i).wear || !needs.get(i).name.equals(o.needs.get(i).name) || !needs.get(i).state(true).equals(o.needs.get(i).state(true)))
-			{
-				return false;
-			}
-		}
-		return Objects.equals(staff == null ? null : staff.text, o.staff == null ? null : o.staff.text) && (hunt == null ? o.hunt == null : hunt.same(o.hunt)) && gatheredWords().equals(o.gatheredWords())
+		return o != null && line == o.line && toSwitch.equals(o.toSwitch) && where.equals(o.where) && Objects.equals(pet, o.pet) && Objects.equals(close, o.close) && text.equals(o.text) && atBank == o.atBank && said().equals(o.said()) && goal.same(o.goal)
+			&& Objects.equals(coins, o.coins) && Objects.equals(until, o.until) && Objects.equals(now, o.now) && lead.equals(o.lead) && (next == null ? o.next == null : next.same(o.next))
+			&& needs.size() == o.needs.size() && IntStream.range(0, needs.size()).allMatch(i -> needs.get(i).same(o.needs.get(i)))
+			&& Objects.equals(staff == null ? null : staff.text, o.staff == null ? null : o.staff.text) && (hunt == null ? o.hunt == null : hunt.same(o.hunt)) && gatheredWords().equals(o.gatheredWords())
 			&& Objects.equals(stock == null ? null : stock.key(), o.stock == null ? null : o.stock.key());
 	}
 }

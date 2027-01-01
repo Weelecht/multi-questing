@@ -1,12 +1,10 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
+import com.google.common.primitives.Ints;
+import java.util.*;
 import java.util.function.Predicate;
+import java.util.stream.*;
+import lombok.RequiredArgsConstructor;
 
 /**
  * What the coming lines of the route need that the player does not have with them, as the game shows it at this moment. It looks from one line
@@ -15,6 +13,7 @@ import java.util.function.Predicate;
  * content of a bank step, says when that step is done, warns ahead of time and gives BankList what to mark in the open bank.
  * No RuneLite in here, so it can be tested without the game.
  */
+@RequiredArgsConstructor
 final class Needs
 {
 	/** What the game shows of the player's things. Bag and Facts both know this. */
@@ -128,16 +127,11 @@ final class Needs
 	}
 
 	/** One sentence for the box and the side panel. */
+	@RequiredArgsConstructor
 	static final class Say
 	{
 		final String text;
 		final Tone tone;
-
-		Say(String text, Tone tone)
-		{
-			this.text = text;
-			this.tone = tone;
-		}
 	}
 
 	/** One thing that is needed. */
@@ -217,7 +211,7 @@ final class Needs
 		 */
 		void narrow(String other, int[] otherIds)
 		{
-			int[] both = Arrays.stream(ids).filter(x -> overlap(new int[]{x}, otherIds)).toArray();
+			int[] both = shared(ids, otherIds);
 			if (both.length > 0 && both.length < ids.length)
 			{
 				ids = both;
@@ -226,7 +220,7 @@ final class Needs
 		}
 	}
 
-	static final Needs NOTHING = new Needs(false, null, -1, 0, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), true);
+	static final Needs NOTHING = new Needs(false, null, -1, 0, List.of(), List.of(), List.of(), true);
 
 	/** The line looked from is a bank visit: the rows are its list. */
 	final boolean atBank;
@@ -247,18 +241,6 @@ final class Needs
 	/** Every line up to the next bank is ticked: nothing is left that this visit could be for. */
 	private boolean idle;
 
-	private Needs(boolean atBank, BankVisit visit, int next, int nextStop, List<Row> rows, List<Row> later, List<BankVisit.Item> put, boolean bankSeen)
-	{
-		this.atBank = atBank;
-		this.visit = visit;
-		this.next = next;
-		this.nextStop = nextStop;
-		this.rows = Collections.unmodifiableList(rows);
-		this.later = Collections.unmodifiableList(later);
-		this.put = Collections.unmodifiableList(put);
-		this.bankSeen = bankSeen;
-	}
-
 	/**
 	 * from: the line to look from, usually Tracker.position(). banks: where the banks are, for a route without planned bank visits, or null.
 	 * Only open lines count: what is ticked needs nothing any more.
@@ -270,15 +252,15 @@ final class Needs
 		{
 			return NOTHING;
 		}
-		Line now = r.lines.get(from);
-		boolean atBank = now.kind == Line.Kind.BANK;
+		Line now = r.line(from);
+		boolean atBank = now.isBank();
 		BankStretch stretch = BankStretch.of(r, from, banks);
 		int end = Math.min(r.lines.size(), stretch.end + 1);
 		int next = stretch.bankStop >= 0 && end < r.lines.size() ? end : -1;
 		int far = Math.max(end, r.endLine(Math.min(r.stops() - 1, now.stop + FEW)));
 		int first = atBank ? from + 1 : from;
-		Look look = new Look(t, have);
-		List<Row> rows = look.steps(first, end, Collections.emptyList());
+		Look look = new Look(t, t.route, have, Made.of(t.route, have));
+		List<Row> rows = look.steps(first, end, List.of());
 		// A deposit box gives nothing out: what is needed after it was to take at the bank before it, as on any other line.
 		boolean gives = atBank && !now.bank.box;
 		BankVisit list = gives ? now.bank : before(r, from);
@@ -304,11 +286,7 @@ final class Needs
 		}
 		Needs n = new Needs(atBank, atBank ? now.bank : null, next, next < 0 ? 0 : r.file.stops.get(stretch.bankStop).n, rows, later, put, have.bankSeen());
 		n.full = full;
-		n.idle = true;
-		for (int i = first; i < end && n.idle; i++)
-		{
-			n.idle = t.tick(i) != Tracker.Tick.OPEN || r.lines.get(i).kind == Line.Kind.BANK;
-		}
+		n.idle = IntStream.range(first, end).allMatch(i -> !t.isOpen(i) || r.line(i).isBank());
 		return n;
 	}
 
@@ -335,15 +313,16 @@ final class Needs
 	{
 		for (int i = Math.min(from, r.lines.size()) - 1; i >= 0; i--)
 		{
-			if (r.lines.get(i).kind == Line.Kind.BANK && !r.lines.get(i).bank.box)
+			if (r.line(i).isBank() && !r.line(i).bank.box)
 			{
-				return r.lines.get(i).bank;
+				return r.line(i).bank;
 			}
 		}
 		return null;
 	}
 
 	/** One look at the route, with the game as it is now. */
+	@RequiredArgsConstructor
 	private static final class Look
 	{
 		private final Tracker t;
@@ -351,14 +330,6 @@ final class Needs
 		private final Have have;
 		/** What the player has made already: its materials are asked for nowhere. */
 		private final Made done;
-
-		Look(Tracker t, Have have)
-		{
-			this.t = t;
-			this.r = t.route;
-			this.have = have;
-			this.done = Made.of(t.route, have);
-		}
 
 		/**
 		 * What the open lines from a up to b (not included) ask for: the items of a quest step, and the materials and the tool of something
@@ -372,17 +343,16 @@ final class Needs
 			List<Line> got = new ArrayList<>();
 			for (int i = Math.max(0, a); i < b && i < r.lines.size(); i++)
 			{
-				if (t.tick(i) != Tracker.Tick.OPEN)
+				if (!t.isOpen(i))
 				{
 					continue;
 				}
-				Line l = r.lines.get(i);
+				Line l = r.line(i);
 				int stop = r.file.stops.get(l.stop).n;
-				if (l.kind == Line.Kind.PICKUP)
+				if (l.isPickup())
 				{
-					boolean made = l.stock > 0 && l.parts.stream().anyMatch(p -> p.ids.length > 0 && have.owned(p.ids) >= p.stock);
-					boolean enough = l.has().length > 0 && l.stock > 0 && have.owned(l.has()) >= l.stock;
-					if (made || done.needless(l) || (enough && have.carried(l.has()) >= l.toCarry()))
+					boolean enough = enough(l);
+					if (made(l) || done.needless(l) || (enough && have.carried(l.has()) >= l.toCarry()))
 					{
 						// Nothing to get here. Whether the steps have it with them is asked at each step.
 						continue;
@@ -427,6 +397,16 @@ final class Needs
 			return rows;
 		}
 
+		private boolean enough(Line l)
+		{
+			return l.stock > 0 && l.has().length > 0 && have.owned(l.has()) >= l.stock;
+		}
+
+		private boolean made(Line l)
+		{
+			return l.stock > 0 && l.parts.stream().anyMatch(p -> p.ids.length > 0 && have.owned(p.ids) >= p.stock);
+		}
+
 		private void need(List<Row> rows, List<Line> got, List<Row> known, String name, int[] ids, int quantity, int line, int stop, String why)
 		{
 			if (coins(name, ids) || find(known, name, ids) != null)
@@ -435,7 +415,7 @@ final class Needs
 			}
 			for (Line g : got)
 			{
-				if (g.item != null && (g.item.equalsIgnoreCase(name) || overlap(g.ids, ids)))
+				if (g.isFor(name, ids))
 				{
 					// The route only adds to what it counts on the player owning (stock above what is fetched): what of that lies in the
 					// bank is asked for like anything else, or it would stay there while the step waits for it.
@@ -456,7 +436,7 @@ final class Needs
 		 */
 		private boolean apart(Row old, int[] ids)
 		{
-			int[] both = Arrays.stream(old.ids).filter(x -> overlap(new int[]{x}, ids)).toArray();
+			int[] both = shared(old.ids, ids);
 			return both.length > 0 && (both.length < old.ids.length || both.length < ids.length) && have.owned(both) == 0 && (have.owned(old.ids) > 0 || have.owned(ids) > 0);
 		}
 
@@ -482,7 +462,7 @@ final class Needs
 		 */
 		void plan(List<Row> rows, BankVisit visit, int first, int end, boolean passed, int from)
 		{
-			int here = r.file.stops.get(r.lines.get(from).stop).n;
+			int here = r.file.stops.get(r.line(from).stop).n;
 			Map<BankVisit.Item, Spells.Cast> spells = passed ? Collections.emptyMap() : spells(rows, visit, first, end);
 			for (BankVisit.Item it : visit.take)
 			{
@@ -567,15 +547,15 @@ final class Needs
 				int times = 0;
 				for (int i = first; i < end && i < r.lines.size(); i++)
 				{
-					Line l = r.lines.get(i);
-					if (l.kind == Line.Kind.TRAVEL && t.tick(i) == Tracker.Tick.OPEN)
+					Line l = r.line(i);
+					if (l.isTravel() && t.isOpen(i))
 					{
 						RouteFile.Stop stop = r.file.stops.get(l.stop);
 						times += same(name, stop.travel) || (stop.board != null && same(name, stop.board.teleport)) ? 1 : 0;
 					}
 				}
 				tablets.add(it);
-				wants.add(new Spells.Want(it.item, Math.max(times, it.quantity)));
+				wants.add(new Spells.Want(it.item, Math.max(1, Math.max(times, it.quantity))));
 			}
 			if (tablets.isEmpty())
 			{
@@ -636,16 +616,8 @@ final class Needs
 		/** Whether something at the stop of this line that can use the thing up is done already: a step, or for a material something that was made. */
 		private boolean begun(int from, BankVisit.Item it)
 		{
-			boolean material = it.make != null && !it.make.isEmpty();
-			for (int i = r.firstLine(r.lines.get(from).stop); i < from; i++)
-			{
-				Line.Kind k = r.lines.get(i).kind;
-				if (t.tick(i) != Tracker.Tick.OPEN && (k == Line.Kind.STEP || (material && k == Line.Kind.PICKUP)))
-				{
-					return true;
-				}
-			}
-			return false;
+			boolean material = !it.make.isEmpty();
+			return IntStream.range(r.firstLine(r.line(from).stop), from).anyMatch(i -> !t.isOpen(i) && (r.line(i).isStep() || (material && r.line(i).isPickup())));
 		}
 
 		/**
@@ -662,7 +634,7 @@ final class Needs
 			boolean found = false;
 			// A material: the thing it is made into can stand before these lines. Once that is made, or owned wherever it is, nothing is
 			// taken out for it.
-			boolean material = !it.teleport && it.make != null && !it.make.isEmpty();
+			boolean material = !it.teleport && !it.make.isEmpty();
 			int start = Math.max(0, first);
 			for (int s = 0; material && s < r.stops(); s++)
 			{
@@ -674,22 +646,21 @@ final class Needs
 			}
 			for (int i = start; i < end && i < r.lines.size(); i++)
 			{
-				Line l = r.lines.get(i);
+				Line l = r.line(i);
 				int stop = r.file.stops.get(l.stop).n;
 				if (stop < it.stop || stop > last)
 				{
 					continue;
 				}
-				boolean mine = it.teleport ? l.kind == Line.Kind.TRAVEL
-					: it.make != null && !it.make.isEmpty() ? l.kind == Line.Kind.PICKUP && it.make.equalsIgnoreCase(l.item)
-					: it.quest != null && !it.quest.isEmpty() ? l.kind == Line.Kind.STEP && it.quest.equalsIgnoreCase(l.title)
-					: l.kind != Line.Kind.BANK;
+				boolean mine = it.teleport ? l.isTravel()
+					: !it.make.isEmpty() ? l.isPickup() && it.make.equalsIgnoreCase(l.item)
+					: !it.quest.isEmpty() ? l.isStep() && it.quest.equalsIgnoreCase(l.title)
+					: !l.isBank();
 				if (mine)
 				{
 					found = true;
 					// A material is not asked for when the thing it is made into is owned already, wherever it is.
-					boolean made = l.kind == Line.Kind.PICKUP && l.stock > 0 && ((l.has().length > 0 && have.owned(l.has()) >= l.stock) || l.parts.stream().anyMatch(p -> p.ids.length > 0 && have.owned(p.ids) >= p.stock));
-					if (t.tick(i) == Tracker.Tick.OPEN && !made)
+					if (t.isOpen(i) && !(l.isPickup() && (enough(l) || made(l))))
 					{
 						return true;
 					}
@@ -738,12 +709,12 @@ final class Needs
 			Line before = null;
 			for (int i = 0; i < r.lines.size(); i++)
 			{
-				Line l = r.lines.get(i);
-				if (l.kind != Line.Kind.PICKUP || l.item == null || !row.is(l.item, l.ids))
+				Line l = r.line(i);
+				if (!l.isPickup() || l.item == null || !row.is(l.item, l.ids))
 				{
 					continue;
 				}
-				if (t.tick(i) == Tracker.Tick.OPEN)
+				if (t.isOpen(i))
 				{
 					if (after == null)
 					{
@@ -776,42 +747,26 @@ final class Needs
 
 	private static Row find(List<Row> rows, String name, int[] ids)
 	{
-		for (Row r : rows)
-		{
-			if (r.is(name, ids))
-			{
-				return r;
-			}
-		}
-		return null;
+		return rows.stream().filter(r -> r.is(name, ids)).findFirst().orElse(null);
 	}
 
 	private static boolean coins(String name, int[] ids)
 	{
-		if ("Coins".equalsIgnoreCase(name))
-		{
-			return true;
-		}
-		for (int id : ids)
-		{
-			if (id == COINS)
-			{
-				return true;
-			}
-		}
-		return false;
+		return "Coins".equalsIgnoreCase(name) || Ints.contains(ids, COINS);
+	}
+
+	private static int[] shared(int[] a, int[] b)
+	{
+		return Arrays.stream(a).filter(x -> Ints.contains(b, x)).toArray();
 	}
 
 	static boolean overlap(int[] a, int[] b)
 	{
 		for (int x : a)
 		{
-			for (int y : b)
+			if (Ints.contains(b, x))
 			{
-				if (x == y)
-				{
-					return true;
-				}
+				return true;
 			}
 		}
 		return false;
@@ -823,43 +778,19 @@ final class Needs
 	 */
 	List<Row> toTake(boolean teleports)
 	{
-		List<Row> out = new ArrayList<>();
-		for (Row r : rows)
-		{
-			if (!r.soft && (teleports || !r.teleport) && (r.state == State.BANK || r.state == State.SHORT || r.state == State.UNSEEN))
-			{
-				out.add(r);
-			}
-		}
-		return out;
+		return rows.stream().filter(r -> !r.soft && (teleports || !r.teleport) && (r.state == State.BANK || r.state == State.SHORT || r.state == State.UNSEEN)).collect(Collectors.toList());
 	}
 
 	/** The rows that are not with the player and not in the bank either, or not enough of them. */
 	List<Row> missing()
 	{
-		List<Row> out = new ArrayList<>();
-		for (Row r : rows)
-		{
-			if (!r.soft && !r.teleport && !r.unsure && (r.state == State.MISSING || r.state == State.SHORT))
-			{
-				out.add(r);
-			}
-		}
-		return out;
+		return rows.stream().filter(r -> !r.soft && !r.teleport && !r.unsure && (r.state == State.MISSING || r.state == State.SHORT)).collect(Collectors.toList());
 	}
 
 	/** The rows that the player owns none of and that neither the plan nor the route accounts for: see Row.unsure. */
 	List<Row> unsure()
 	{
-		List<Row> out = new ArrayList<>();
-		for (Row r : rows)
-		{
-			if (r.unsure && !r.soft && !r.teleport)
-			{
-				out.add(r);
-			}
-		}
-		return out;
+		return rows.stream().filter(r -> r.unsure && !r.soft && !r.teleport).collect(Collectors.toList());
 	}
 
 	/**
@@ -870,44 +801,20 @@ final class Needs
 	 */
 	boolean done()
 	{
-		if (!atBank)
-		{
-			return false;
-		}
-		if (idle)
-		{
-			return true;
-		}
-		if (visit.box)
-		{
-			// Nothing comes out of a deposit box: it is done when what the plan puts away there went in, or is not carried at all.
-			return !full;
-		}
-		return !full && taken();
+		// Nothing comes out of a deposit box: it is done when what the plan puts away there went in, or is not carried at all.
+		return atBank && (idle || (!full && (visit.box || taken())));
 	}
 
 	/** Whether everything that this bank visit has to give is with the player, whatever they still carry that the plan puts away. Not for a deposit box. */
 	boolean taken()
 	{
-		if (!atBank || visit.box || !toTake(true).isEmpty())
-		{
-			return false;
-		}
-		return rows.isEmpty() || rows.stream().anyMatch(r -> !r.soft) || visit.put.stream().anyMatch(p -> p.ids.length > 0);
+		return atBank && !visit.box && toTake(true).isEmpty() && (rows.isEmpty() || rows.stream().anyMatch(r -> !r.soft) || visit.put.stream().anyMatch(p -> p.ids.length > 0));
 	}
 
 	/** For the marks in the open bank: what is needed before the next bank. BankList takes off what is carried. */
 	List<Take> takes()
 	{
-		List<Take> out = new ArrayList<>();
-		for (Row r : rows)
-		{
-			if (!r.soft && !r.teleport && r.ids.length > 0)
-			{
-				out.add(new Take(r.name, r.ids, r.quantity, r.why, false));
-			}
-		}
-		return out;
+		return rows.stream().filter(r -> !r.soft && !r.teleport && r.ids.length > 0).map(r -> new Take(r.name, r.ids, r.quantity, r.why, false)).collect(Collectors.toList());
 	}
 
 	/** The sentence of a bank step as it stands now: "Bank at Falador east: take 3 more items, put away 2." */
@@ -921,19 +828,10 @@ final class Needs
 		{
 			return BankStep.sentence(visit, 0, 0, put.size());
 		}
-		int take = 0;
-		int all = 0;
-		for (Row r : rows)
-		{
-			if (r.unsure)
-			{
-				continue;
-			}
-			// What nobody can check, such as "Food", is in the list but not in the count.
-			all += r.soft ? 0 : 1;
-			take += r.soft || r.state == State.WITH || r.state == State.MISSING ? 0 : 1;
-		}
-		return all == 0 ? BankStep.sentence(visit, rows.size(), rows.size(), put.size()) : BankStep.sentence(visit, take, all, put.size());
+		// What nobody can check, such as "Food", is in the list but not in the count.
+		List<Row> sure = rows.stream().filter(r -> !r.unsure && !r.soft).collect(Collectors.toList());
+		int take = (int) sure.stream().filter(r -> r.state != State.WITH && r.state != State.MISSING).count();
+		return sure.isEmpty() ? BankStep.sentence(visit, rows.size(), rows.size(), put.size()) : BankStep.sentence(visit, take, sure.size(), put.size());
 	}
 
 	/**
@@ -1010,8 +908,7 @@ final class Needs
 		}
 		if (full && next >= 0)
 		{
-			List<Row> coming = new ArrayList<>();
-			later.stream().filter(r -> !r.soft && r.state != State.WITH).forEach(coming::add);
+			List<Row> coming = later.stream().filter(r -> !r.soft && r.state != State.WITH).collect(Collectors.toList());
 			if (!coming.isEmpty())
 			{
 				out.add(new Say("For after the bank of stop " + nextStop + ": " + named(coming, true) + ".", Tone.QUIET));
@@ -1027,9 +924,7 @@ final class Needs
 
 	private static String named(List<Row> rows, boolean all)
 	{
-		List<String> names = new ArrayList<>();
-		rows.forEach(r -> names.add(r.named()));
-		return some(names, all);
+		return some(rows.stream().map(Row::named).collect(Collectors.toList()), all);
 	}
 
 	/** "A, B, C and 2 more", or all of them. */
@@ -1046,6 +941,7 @@ final class Needs
 	}
 
 	/** One thing that one line of the route names. For Stock, which looks further than the next bank. */
+	@RequiredArgsConstructor
 	static final class Ask
 	{
 		final String name;
@@ -1060,18 +956,6 @@ final class Needs
 		/** A material of something made: used up. */
 		final boolean spent;
 		final String why;
-
-		Ask(String name, int[] ids, int quantity, boolean here, boolean maybe, boolean tool, boolean spent, String why)
-		{
-			this.name = name;
-			this.ids = ids == null ? new int[0] : ids;
-			this.quantity = Math.max(1, quantity);
-			this.here = here;
-			this.maybe = maybe;
-			this.tool = tool;
-			this.spent = spent;
-			this.why = why;
-		}
 	}
 
 	/**
@@ -1086,22 +970,22 @@ final class Needs
 		{
 			return out;
 		}
-		Line l = r.lines.get(line);
-		if (l.kind == Line.Kind.PICKUP)
+		Line l = r.line(line);
+		if (l.isPickup())
 		{
 			for (Line.Use u : l.uses)
 			{
 				if (!u.tool || u.ids.length > 0)
 				{
-					out.add(new Ask(u.name, u.ids, u.quantity, false, l.guess, u.tool, !u.tool, "to make " + l.item));
+					out.add(new Ask(u.name, u.ids, Math.max(1, u.quantity), false, l.guess, u.tool, !u.tool, "to make " + l.item));
 				}
 			}
 		}
-		else if (l.step != null && l.step.items != null)
+		else if (l.step != null)
 		{
 			for (Guide.Item x : l.step.items)
 			{
-				out.add(new Ask(x.name, x.ids, x.quantity, x.here, x.maybe, false, false, l.title));
+				out.add(new Ask(x.name, x.ids, Math.max(1, x.quantity), x.here, x.maybe, false, false, l.title));
 			}
 		}
 		return out;

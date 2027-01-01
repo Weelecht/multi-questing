@@ -1,9 +1,13 @@
 package com.osrsquestplanner;
 
+import java.util.*;
+import lombok.RequiredArgsConstructor;
+
 /**
  * What the player should head for right now, when something to buy or pick up comes before the step it is for. As long as it is not with
  * them, the shop or the item's place is the only goal: no path, transport or map sign for what comes after it. No RuneLite in here.
  */
+@RequiredArgsConstructor
 class Goal
 {
 	enum Kind
@@ -47,20 +51,6 @@ class Goal
 	private Goal(Kind kind, Line get, Spot spot, Spot place, boolean there, boolean holds, int more, String note, String then)
 	{
 		this(kind, get, spot, place, there, holds, more, note, then, null);
-	}
-
-	private Goal(Kind kind, Line get, Spot spot, Spot place, boolean there, boolean holds, int more, String note, String then, String part)
-	{
-		this.part = part;
-		this.kind = kind;
-		this.get = get;
-		this.spot = spot;
-		this.place = place;
-		this.there = there;
-		this.holds = holds;
-		this.more = more;
-		this.note = note;
-		this.then = then;
 	}
 
 	static final Goal STEP = new Goal(Kind.STEP, null, null, null, false, false, 0, null, null);
@@ -156,7 +146,7 @@ class Goal
 	}
 
 	/** "A", "A and B", "A, B and C". */
-	private static String list(java.util.List<String> names)
+	private static String list(List<String> names)
 	{
 		int n = names.size();
 		return n == 1 ? names.get(0) : String.join(", ", names.subList(0, n - 1)) + " and " + names.get(n - 1);
@@ -186,7 +176,7 @@ class Goal
 
 	boolean same(Goal o)
 	{
-		return o != null && kind == o.kind && get == o.get && there == o.there && holds == o.holds && more == o.more && java.util.Objects.equals(note, o.note) && java.util.Objects.equals(then, o.then) && java.util.Objects.equals(part, o.part)
+		return o != null && kind == o.kind && get == o.get && there == o.there && holds == o.holds && more == o.more && Objects.equals(note, o.note) && Objects.equals(then, o.then) && Objects.equals(part, o.part)
 			&& (spot == null ? o.spot == null : spot.same(o.spot));
 	}
 }

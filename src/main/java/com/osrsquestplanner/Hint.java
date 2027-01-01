@@ -1,9 +1,9 @@
 package com.osrsquestplanner;
 
+import static com.osrsquestplanner.Colours.*;
+
 import java.awt.Color;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 import net.runelite.client.util.ColorUtil;
 
@@ -13,10 +13,6 @@ class Hint
 	private static final int LONGEST = 50;
 	private static final int MOST_STEPS = 5;
 	private static final int MOST_ITEMS = 3;
-	private static final Color NUMBER = new Color(110, 220, 120);
-	private static final Color DANGER = new Color(255, 150, 40);
-	private static final Color ITEMS = new Color(240, 220, 100);
-	private static final Color WAY = new Color(180, 180, 180);
 
 	private Hint()
 	{
@@ -30,23 +26,23 @@ class Hint
 		{
 			Line l = e.getValue();
 			String words = Shown.cut(Next.action(l), LONGEST);
-			out.add(colour(e.getKey() + ". ", NUMBER) + (Next.dangerous(l) ? colour(plain(words), DANGER) : plain(words)));
+			out.add(colour(e.getKey() + ". ", GOOD) + (Next.dangerous(l) ? colour(plain(words), LATE) : plain(words)));
 			// With several steps here it is about what to do; the items come with each step.
 			List<Guide.Item> bring = l.step == null ? new ArrayList<>() : l.step.items.stream().filter(i -> !i.here).collect(Collectors.toList());
 			if (steps.size() == 1 && !bring.isEmpty())
 			{
 				out.add(colour("Bring: " + plain(bring.stream().limit(MOST_ITEMS).map(i -> (i.quantity > 1 ? i.quantity + " " : "") + i.name).collect(Collectors.joining(", ")))
-					+ (bring.size() > MOST_ITEMS ? " and " + (bring.size() - MOST_ITEMS) + " more" : ""), ITEMS));
+					+ (bring.size() > MOST_ITEMS ? " and " + (bring.size() - MOST_ITEMS) + " more" : ""), BANK));
 			}
 		});
 		if (steps.size() > MOST_STEPS)
 		{
-			out.add(colour("and " + (steps.size() - MOST_STEPS) + " more", WAY));
+			out.add(colour("and " + (steps.size() - MOST_STEPS) + " more", QUIET));
 		}
 		String way = to.from(here);
 		if (way != null)
 		{
-			out.add(colour((to.exact ? "" : "About here. ") + way, WAY));
+			out.add(colour((to.exact ? "" : "About here. ") + way, QUIET));
 		}
 		return String.join("</br>", out);
 	}
@@ -55,7 +51,7 @@ class Hint
 	static String start(Ahead.Sign s, Spot here)
 	{
 		String way = s.spot.from(here);
-		return colour(plain(s.start), NUMBER) + (way == null ? "" : "</br>" + colour(way, WAY));
+		return colour(plain(s.start), GOOD) + (way == null ? "" : "</br>" + colour(way, QUIET));
 	}
 
 	private static String colour(String s, Color c)

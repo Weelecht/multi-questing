@@ -1,15 +1,13 @@
 package com.osrsquestplanner;
 
 import com.osrsquestplanner.connect.ShortestPathConnection;
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeSet;
+import java.util.*;
 import javax.inject.Inject;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.coords.WorldPoint;
 
 /** How long ways take, with and without a kind of teleport. Shortest Path works them out without showing them. All on the client thread. */
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 class Costs
 {
 	private static final String WHO = "cost:";
@@ -42,7 +40,7 @@ class Costs
 	static Spot last(List<WorldPoint> path)
 	{
 		WorldPoint p = path.isEmpty() ? null : path.get(path.size() - 1);
-		return p == null ? null : new Spot(p.getX(), p.getY(), p.getPlane());
+		return Spot.of(p);
 	}
 
 	private static class Known
@@ -55,12 +53,6 @@ class Costs
 	private final ShortestPathConnection shortestPath;
 	private final Map<String, Known> known = new HashMap<>();
 	private int now;
-
-	@Inject
-	Costs(ShortestPathConnection shortestPath)
-	{
-		this.shortestPath = shortestPath;
-	}
 
 	void clear()
 	{
@@ -91,7 +83,7 @@ class Costs
 			k.due = now + FRESH;
 			k.without = without;
 			known.put(key, k);
-			shortestPath.ask(WHO + key, player ? null : new WorldPoint(from.x, from.y, from.plane), new WorldPoint(to.x, to.y, to.plane), Cooldown.settings(without));
+			shortestPath.ask(WHO + key, player ? null : from.world(), to.world(), Cooldown.settings(without));
 		}
 		return k.cost;
 	}

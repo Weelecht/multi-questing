@@ -1,28 +1,18 @@
 package com.osrsquestplanner;
 
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Graphics2D;
-import java.awt.Rectangle;
+import static com.osrsquestplanner.Colours.*;
+
+import java.awt.*;
 import java.awt.event.MouseEvent;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
 import javax.inject.Inject;
-import net.runelite.api.Client;
-import net.runelite.api.GameState;
-import net.runelite.api.MenuAction;
+import net.runelite.api.*;
 import net.runelite.api.Point;
-import net.runelite.client.input.MouseAdapter;
-import net.runelite.client.input.MouseListener;
-import net.runelite.client.ui.overlay.OverlayPanel;
-import net.runelite.client.ui.overlay.OverlayPosition;
-import net.runelite.client.ui.overlay.components.LineComponent;
-import net.runelite.client.ui.overlay.components.PanelComponent;
-import net.runelite.client.ui.overlay.tooltip.Tooltip;
-import net.runelite.client.ui.overlay.tooltip.TooltipManager;
+import net.runelite.client.input.*;
+import net.runelite.client.ui.overlay.*;
+import net.runelite.client.ui.overlay.components.*;
+import net.runelite.client.ui.overlay.tooltip.*;
 
 /** The small box with the current step, with a button that takes Quest Helper to the quest of the route and arrows to look at the steps around it. */
 class StepOverlay extends OverlayPanel
@@ -35,13 +25,7 @@ class StepOverlay extends OverlayPanel
 	static final int MOST_ANSWERS = 5;
 	static final int MOST_FOES = 5;
 	private static final int MOST_RIDES = 4;
-	private static final Color GOOD = new Color(110, 220, 120);
-	private static final Color BANK = new Color(240, 220, 100);
-	private static final Color BAD = new Color(255, 110, 100);
-	private static final Color QUIET = new Color(180, 180, 180);
 	private static final Color DANGER = new Color(220, 50, 40);
-	private static final Color WARNING = new Color(255, 150, 40);
-	private static final Color HEADING = new Color(230, 200, 120);
 	static final String PROBABLY = "Probably done here. Press > to go on.";
 	/** Quest Helper goes to the quest of the route. Left of the arrows. */
 	static final String SWITCH = "Switch";
@@ -59,6 +43,7 @@ class StepOverlay extends OverlayPanel
 	private static final int FOLDED = 170;
 	/** Where to go and who to talk to: the most important words of the box. */
 	private static final Color KEY = new Color(0, 255, 255);
+	private static final Color ANSWER = new Color(130, 200, 255);
 
 	private final PlannerRoutePlugin plugin;
 	private final PlannerRouteConfig config;
@@ -72,7 +57,7 @@ class StepOverlay extends OverlayPanel
 	/** As drawn last; null when the box is not there. */
 	private volatile ButtonRow buttons;
 	/** The rows under it, while Stuck asks something. */
-	private volatile List<ButtonRow> more = Collections.emptyList();
+	private volatile List<ButtonRow> more = List.of();
 	/** The button that the mouse is on, when nothing of the game lies over it. */
 	private volatile String lit;
 	/** The items, on a ground of their own. Kept, because RuneLite draws that ground in the size of the time before. */
@@ -148,16 +133,13 @@ class StepOverlay extends OverlayPanel
 				{
 					plugin.fold();
 				}
+				else if (FORWARD.equals(b))
+				{
+					plugin.forward();
+				}
 				else
 				{
-					if (FORWARD.equals(b))
-					{
-						plugin.forward();
-					}
-					else
-					{
-						plugin.page(false);
-					}
+					plugin.page(false);
 				}
 			}
 			else if (e.getButton() == MouseEvent.BUTTON3 && (SWITCH.equals(b) || STUCK.equals(b)))
@@ -190,7 +172,7 @@ class StepOverlay extends OverlayPanel
 		if (s == null || !config.overlay())
 		{
 			buttons = null;
-			more = Collections.emptyList();
+			more = List.of();
 			lit = null;
 			return null;
 		}
@@ -198,7 +180,6 @@ class StepOverlay extends OverlayPanel
 		boolean folded = config.folded();
 		panelComponent.setPreferredSize(new Dimension(folded ? FOLDED : WIDTH, 0));
 		// Above everything that differs in length, so that the buttons stay under the mouse from one step to the next.
-		boolean can = s.toSwitch.quest != null;
 		String main = s.toSwitch.label();
 		ButtonRow row = folded ? new ButtonRow(s.heading, GOOD, lit, main, UNFOLD) : new ButtonRow(s.heading, GOOD, lit, main, BACK, FORWARD, FOLD);
 		if (s.toSwitch.stuck)
@@ -213,55 +194,64 @@ class StepOverlay extends OverlayPanel
 		{
 			row.pulse(main, plugin.now());
 		}
-		if (main.equals(lit) && tooltips != null)
+		if (main.equals(lit))
 		{
-			tooltips.add(new Tooltip(s.toSwitch.stuck ? plugin.stuckTip() : plugin.switchTip()));
+			tip(s.toSwitch.stuck ? plugin.stuckTip() : plugin.switchTip());
 		}
-		if (tooltips != null && (FOLD.equals(lit) || UNFOLD.equals(lit)))
+		if (FOLD.equals(lit) || UNFOLD.equals(lit))
 		{
-			tooltips.add(new Tooltip(folded ? "Open the box" : "Fold the box to one line"));
+			tip(folded ? "Open the box" : "Fold the box to one line");
 		}
 		panelComponent.getChildren().add(row);
-		if (folded)
+		// The red part about monsters does not show in the folded box, so the line itself says it.
+		boolean red = folded && s.dangerNow();
+		if (red)
 		{
-			// The red part about monsters does not show now, so the line itself says it.
-			boolean red = s.dangerNow();
-			if (red)
+			row.title(BAD);
+			if (UNFOLD.equals(lit))
 			{
-				row.title(BAD);
-				if (UNFOLD.equals(lit) && tooltips != null)
-				{
-					tooltips.add(new Tooltip("This step is dangerous. The open box says why."));
-				}
+				tip("This step is dangerous. The open box says why.");
 			}
-			if (s.toSwitch.said != null)
-			{
-				line(s.toSwitch.said, BANK);
-			}
-			if (s.pet != null)
-			{
-				line(s.pet, WARNING);
-			}
-			List<ButtonRow> under = where(s);
-			Dimension small = super.render(graphics);
-			more = under;
-			if (red)
-			{
-				edge(graphics, small);
-			}
-			buttons = row;
-			return small;
 		}
-		panelComponent.getChildren().add(LineComponent.builder().left(s.place).leftColor(KEY).right(s.number).rightColor(QUIET).build());
+		if (!folded)
+		{
+			Row.add(panelComponent, s.place, KEY, s.number, QUIET);
+		}
 		if (s.toSwitch.said != null)
 		{
 			line(s.toSwitch.said, BANK);
 		}
 		if (s.pet != null)
 		{
-			line(s.pet, WARNING);
+			line(s.pet, LATE);
 		}
 		List<ButtonRow> asks = where(s);
+		if (!folded)
+		{
+			open(s);
+		}
+		Dimension size = super.render(graphics);
+		more = asks;
+		if (red)
+		{
+			edge(graphics, size);
+		}
+		buttons = row;
+		return size;
+	}
+
+	/** At the mouse. */
+	private void tip(String words)
+	{
+		if (tooltips != null)
+		{
+			tooltips.add(new Tooltip(words));
+		}
+	}
+
+	/** Everything that the folded box leaves out. */
+	private void open(Shown s)
+	{
 		if (s.close != null)
 		{
 			line(Shown.CLOSE + s.close, BANK);
@@ -272,7 +262,7 @@ class StepOverlay extends OverlayPanel
 			line(Shown.PAUSED, BANK);
 			line(Shown.GO_ON, QUIET);
 		}
-		else if (s.lead.chosen != null && can)
+		else if (s.lead.chosen != null && s.toSwitch.quest != null)
 		{
 			// The player looks at another quest there. It stays; the button is the way back.
 			line(Shown.LOOKS + s.lead.chosen + ".", BANK);
@@ -366,7 +356,7 @@ class StepOverlay extends OverlayPanel
 		danger(s);
 		if (s.check != null)
 		{
-			pair("Check first", s.check, BANK);
+			Row.add(panelComponent, "Check first", Color.WHITE, s.check, BANK);
 		}
 		if (s.about != null && !s.lead.helper && s.until == null)
 		{
@@ -392,17 +382,13 @@ class StepOverlay extends OverlayPanel
 		int answers = s.lead.helper || s.until != null ? 0 : s.answers.size();
 		for (int i = 0; i < Math.min(MOST_ANSWERS, answers); i++)
 		{
-			line("Answer " + s.answers.get(i), new Color(130, 200, 255));
+			line("Answer " + s.answers.get(i), ANSWER);
 		}
 		if (answers > MOST_ANSWERS)
 		{
 			line("and more answers, see the side panel", QUIET);
 		}
 		next(s.next, s.goal.holds);
-		Dimension size = super.render(graphics);
-		more = asks;
-		buttons = row;
-		return size;
 	}
 
 	/** The places that Stuck found, each with a button, or the way back after it moved the plan. */
@@ -410,17 +396,17 @@ class StepOverlay extends OverlayPanel
 	{
 		if (s.where.words == null)
 		{
-			return Collections.emptyList();
+			return List.of();
 		}
 		List<ButtonRow> rows = new ArrayList<>();
-		rows.add(s.where.undo ? new ButtonRow(s.where.words, BANK, lit, UNDO) : new ButtonRow(s.where.words, BANK, lit, STAY));
+		rows.add(new ButtonRow(s.where.words, BANK, lit, s.where.undo ? UNDO : STAY));
 		for (int i = 0; i < s.where.places.size(); i++)
 		{
 			String here = HERE + "#" + i;
 			rows.add(new ButtonRow(s.where.places.get(i), Color.WHITE, lit, here));
-			if (here.equals(lit) && tooltips != null)
+			if (here.equals(lit))
 			{
-				tooltips.add(new Tooltip(s.where.places.get(i) + "</br>" + s.where.tips.get(i)));
+				tip(s.where.places.get(i) + "</br>" + s.where.tips.get(i));
 			}
 		}
 		panelComponent.getChildren().addAll(rows);
@@ -443,7 +429,7 @@ class StepOverlay extends OverlayPanel
 		if (n != null)
 		{
 			// While something is still to get, what comes after it is only a word.
-			line((first ? "Then: " : "Next: ") + n.line(), n.danger ? WARNING : QUIET);
+			line((first ? "Then: " : "Next: ") + n.line(), n.danger ? LATE : QUIET);
 		}
 	}
 
@@ -463,16 +449,15 @@ class StepOverlay extends OverlayPanel
 		{
 			return;
 		}
-		danger.getChildren().add(LineComponent.builder().left(foes.isEmpty() ? (part ? "A fight in this part." : "This step is a fight.") : part ? "Monsters in this part" : "Monsters").leftColor(BAD).build());
+		Row.add(danger, foes.isEmpty() ? (part ? "A fight in this part." : "This step is a fight.") : part ? "Monsters in this part" : "Monsters", BAD);
 		for (int i = 0; i < Math.min(MOST_FOES, foes.size()); i++)
 		{
 			Guide.Foe f = foes.get(i);
-			danger.getChildren().add(LineComponent.builder().left(f.name + (f.must ? "" : " (no need to kill)")).leftColor(f.must ? Color.WHITE : QUIET)
-				.right(f.level > 0 ? "level " + f.level : "").rightColor(f.must ? BANK : QUIET).build());
+			Row.add(danger, f.name + (f.must ? "" : " (no need to kill)"), f.must ? Color.WHITE : QUIET, f.level > 0 ? "level " + f.level : "", f.must ? BANK : QUIET);
 		}
 		if (foes.size() > MOST_FOES)
 		{
-			danger.getChildren().add(LineComponent.builder().left("and " + (foes.size() - MOST_FOES) + " more, see the side panel").leftColor(QUIET).build());
+			Row.add(danger, "and " + (foes.size() - MOST_FOES) + " more, see the side panel", QUIET);
 		}
 		panelComponent.getChildren().add(danger);
 	}
@@ -481,27 +466,28 @@ class StepOverlay extends OverlayPanel
 	private void transport()
 	{
 		transport.getChildren().clear();
-		List<Ride> rides = plugin.trip().rides();
-		boolean noWay = plugin.trip().noWay();
-		List<Cooldown> missed = plugin.trip().missed();
-		Map<Cooldown, String> saved = plugin.trip().saved();
-		if (!plugin.trip().open() || (rides.isEmpty() && !noWay && missed.isEmpty() && saved.isEmpty()))
+		Trip trip = plugin.trip();
+		List<Ride> rides = trip.rides();
+		boolean noWay = trip.noWay();
+		List<Cooldown> missed = trip.missed();
+		Map<Cooldown, String> saved = trip.saved();
+		if (!trip.open() || (rides.isEmpty() && !noWay && missed.isEmpty() && saved.isEmpty()))
 		{
 			return;
 		}
-		add(transport, "Transport:", HEADING);
+		Row.add(transport, "Transport:", HEADING);
 		for (int i = 0; i < Math.min(MOST_RIDES, rides.size()); i++)
 		{
 			Ride r = rides.get(i);
 			String name = (rides.size() > 1 ? i + 1 + ". " : "") + r.what;
 			if (r.cooldown != null)
 			{
-				if (plugin.trip().looking(r.cooldown))
+				if (trip.looking(r.cooldown))
 				{
-					transport.getChildren().add(LineComponent.builder().left(name).right("looking ahead").rightColor(QUIET).build());
+					Row.add(transport, name, Color.WHITE, "looking ahead", QUIET);
 					continue;
 				}
-				clock(name, Color.WHITE, plugin.trip().wait(r.cooldown));
+				clock(name, Color.WHITE, trip.wait(r.cooldown));
 				continue;
 			}
 			// Where to get on matters for the first one only: the others start where that one ends.
@@ -509,19 +495,19 @@ class StepOverlay extends OverlayPanel
 		}
 		if (rides.size() > MOST_RIDES)
 		{
-			add(transport, "and " + (rides.size() - MOST_RIDES) + " more", QUIET);
+			Row.add(transport, "and " + (rides.size() - MOST_RIDES) + " more", QUIET);
 		}
 		if (rides.isEmpty() && !noWay)
 		{
-			add(transport, "On foot, about " + (plugin.trip().squares() + 5) / 10 * 10 + " tiles", Color.WHITE);
+			Row.add(transport, "On foot, about " + (trip.squares() + 5) / 10 * 10 + " tiles", Color.WHITE);
 		}
 		// Why the way does not use them. When one is ready the way is worked out again.
-		missed.forEach(c -> clock(c.label, QUIET, plugin.trip().wait(c)));
-		saved.entrySet().stream().filter(e -> plugin.trip().wait(e.getKey()) == 0)
-			.forEach(e -> transport.getChildren().add(LineComponent.builder().left(e.getKey().label).leftColor(QUIET).right("save for " + e.getValue()).rightColor(BANK).build()));
+		missed.forEach(c -> clock(c.label, QUIET, trip.wait(c)));
+		saved.entrySet().stream().filter(e -> trip.wait(e.getKey()) == 0)
+			.forEach(e -> Row.add(transport, e.getKey().label, QUIET, "save for " + e.getValue(), BANK));
 		if (noWay)
 		{
-			add(transport, rides.isEmpty() ? "Shortest Path finds no way to this place." : "This gets you nearer. Shortest Path finds no way to the place itself.", BANK);
+			Row.add(transport, rides.isEmpty() ? "Shortest Path finds no way to this place." : "This gets you nearer. Shortest Path finds no way to the place itself.", BANK);
 		}
 		panelComponent.getChildren().add(transport);
 	}
@@ -529,7 +515,7 @@ class StepOverlay extends OverlayPanel
 	/** A teleport that has to wait after each use, and whether it can be used now. */
 	private void clock(String name, Color colour, int minutes)
 	{
-		transport.getChildren().add(LineComponent.builder().left(name).leftColor(colour).right(minutes == 0 ? "available" : "in " + minutes + " min").rightColor(minutes == 0 ? GOOD : BANK).build());
+		Row.add(transport, name, colour, minutes == 0 ? "available" : "in " + minutes + " min", minutes == 0 ? GOOD : BANK);
 	}
 
 	/** The items apart from the rest, one on each line. */
@@ -546,20 +532,19 @@ class StepOverlay extends OverlayPanel
 			}
 			return;
 		}
-		items.getChildren().add(LineComponent.builder().left(s.itemsHeading()).leftColor(HEADING).build());
+		Row.add(items, s.itemsHeading(), HEADING);
 		for (int i = 0; i < Math.min(MOST_ITEMS, needs.size()); i++)
 		{
 			Shown.Need n = needs.get(i);
-			items.getChildren().add(LineComponent.builder().left(n.label()).right(n.state(plugin.bankSeen()))
-				.rightColor(colour(n.look())).build());
+			Row.add(items, n.label(), Color.WHITE, n.state(plugin.bankSeen()), colour(n.look()));
 		}
 		if (have != null)
 		{
-			items.getChildren().add(LineComponent.builder().left(have).leftColor(GOOD).build());
+			Row.add(items, have, GOOD);
 		}
 		if (needs.size() > MOST_ITEMS)
 		{
-			items.getChildren().add(LineComponent.builder().left("and " + (needs.size() - MOST_ITEMS) + " more, see the side panel").leftColor(QUIET).build());
+			Row.add(items, "and " + (needs.size() - MOST_ITEMS) + " more, see the side panel", QUIET);
 		}
 		panelComponent.getChildren().add(items);
 	}
@@ -604,16 +589,6 @@ class StepOverlay extends OverlayPanel
 
 	private void line(String text, Color colour)
 	{
-		add(panelComponent, text, colour);
-	}
-
-	private static void add(PanelComponent to, String text, Color colour)
-	{
-		to.getChildren().add(LineComponent.builder().left(text).leftColor(colour).build());
-	}
-
-	private void pair(String left, String right, Color colour)
-	{
-		panelComponent.getChildren().add(LineComponent.builder().left(left).right(right).rightColor(colour).build());
+		Row.add(panelComponent, text, colour);
 	}
 }

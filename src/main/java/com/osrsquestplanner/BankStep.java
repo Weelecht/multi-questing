@@ -1,6 +1,7 @@
 package com.osrsquestplanner;
 
-import java.util.List;
+import java.util.*;
+
 
 /**
  * The planner's bank visits as lines of the route: each one a step of its own at its place in the order, with the bank as the place to go to.
@@ -54,7 +55,7 @@ final class BankStep
 				for (int i = from; i < end; i++)
 				{
 					Line l = lines.get(i);
-					if (l.kind == Line.Kind.PICKUP && l.item != null && l.item.equalsIgnoreCase(b.after))
+					if (l.isPickup() && l.item != null && l.item.equalsIgnoreCase(b.after))
 					{
 						return i + 1;
 					}
@@ -85,7 +86,7 @@ final class BankStep
 			default:
 				// On the way in: after the journey, and after a visit that was put there before this one.
 				int i = from;
-				while (i < end && (lines.get(i).kind == Line.Kind.TRAVEL || (lines.get(i).kind == Line.Kind.BANK && BankVisit.WAY.equals(lines.get(i).bank.when))))
+				while (i < end && (lines.get(i).isTravel() || (lines.get(i).isBank() && BankVisit.WAY.equals(lines.get(i).bank.when))))
 				{
 					i++;
 				}
@@ -110,7 +111,7 @@ final class BankStep
 	static String place(BankVisit b)
 	{
 		String n = b.name;
-		String lower = n.toLowerCase(java.util.Locale.ENGLISH);
+		String lower = n.toLowerCase(Locale.ENGLISH);
 		return lower.endsWith(" bank") ? "Bank at " + n.substring(0, n.length() - 5) : lower.contains("bank") || lower.contains("deposit") ? n : "Bank at " + n;
 	}
 

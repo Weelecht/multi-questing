@@ -1,33 +1,20 @@
 package com.osrsquestplanner;
 
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Graphics2D;
-import java.awt.Polygon;
-import java.awt.Stroke;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.awt.*;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
 import javax.inject.Inject;
-import net.runelite.api.Client;
-import net.runelite.api.NPC;
-import net.runelite.api.Perspective;
+import net.runelite.api.*;
 import net.runelite.api.Point;
-import net.runelite.api.TileObject;
 import net.runelite.api.coords.LocalPoint;
-import net.runelite.client.ui.overlay.Overlay;
-import net.runelite.client.ui.overlay.OverlayLayer;
-import net.runelite.client.ui.overlay.OverlayPosition;
-import net.runelite.client.ui.overlay.OverlayUtil;
+import net.runelite.client.ui.overlay.*;
 import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 
 /**
  * Marks in the world: an outline around the person or object, the tile of an exact place, a dashed area for an approximate one.
  * And what Marks found: the door, ladder or the one to travel with that is next on the way, and thin and light grey what the steps after this one are about.
  */
-class SceneOverlay extends Overlay
+class SceneOverlay extends Drawing
 {
 	private static final int AREA = 9;
 	private static final Stroke DASHED = new BasicStroke(2, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float[]{8, 8}, 0);
@@ -37,9 +24,6 @@ class SceneOverlay extends Overlay
 	/** A word about a person stands this far above their head. */
 	private static final int ABOVE = 40;
 
-	private final Client client;
-	private final PlannerRoutePlugin plugin;
-	private final PlannerRouteConfig config;
 	private final ModelOutlineRenderer outlines;
 	private final Scene scene;
 	private final Starts starts;
@@ -48,16 +32,11 @@ class SceneOverlay extends Overlay
 	@Inject
 	SceneOverlay(Client client, PlannerRoutePlugin plugin, PlannerRouteConfig config, ModelOutlineRenderer outlines, Scene scene, Starts starts, Marks marks)
 	{
-		super(plugin);
-		this.client = client;
-		this.plugin = plugin;
-		this.config = config;
+		super(client, plugin, config, OverlayLayer.ABOVE_SCENE);
 		this.outlines = outlines;
 		this.scene = scene;
 		this.starts = starts;
 		this.marks = marks;
-		setPosition(OverlayPosition.DYNAMIC);
-		setLayer(OverlayLayer.ABOVE_SCENE);
 	}
 
 	@Override
@@ -151,7 +130,7 @@ class SceneOverlay extends Overlay
 					Polygon area = Perspective.getCanvasTileAreaPoly(client, p, AREA);
 					if (area != null)
 					{
-						OverlayUtil.renderPolygon(g, area, config.aboutColour(), new Color(0, 0, 0, 0), DASHED);
+						OverlayUtil.renderPolygon(g, area, config.aboutColour(), NO_FILL, DASHED);
 					}
 					label(g, p, config.aboutColour(), "About here");
 				}

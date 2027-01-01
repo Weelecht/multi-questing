@@ -1,10 +1,6 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Where in the route the character is, for the Stuck button. The route is a row of parts of quests, and of most parts the game shows
@@ -108,8 +104,8 @@ final class Stuck
 		int own = -1;
 		for (int i = 0; i < r.lines.size(); )
 		{
-			Line l = r.lines.get(i);
-			if (l.kind != Line.Kind.STEP || l.quest == null)
+			Line l = r.line(i);
+			if (!l.isStep() || l.quest == null)
 			{
 				i++;
 				continue;
@@ -186,25 +182,25 @@ final class Stuck
 		Part p = new Part();
 		p.start = start;
 		p.end = end;
-		p.title = r.lines.get(start).title;
-		p.quest = r.lines.get(start).quest;
+		p.title = r.line(start).title;
+		p.quest = r.line(start).quest;
 		boolean over = QuestProgress.finished(p.quest, f);
 		int known = start;
 		for (int i = start; i < end; i++)
 		{
-			Guide.Step s = r.lines.get(i).step;
+			Guide.Step s = r.line(i).step;
 			boolean done = over || (s != null && (QuestProgress.shown(p.quest, s, f) || (s.n < sure && !QuestProgress.disproven(p.quest, s, f))));
 			p.begun |= done;
 			known = done ? i + 1 : known;
 		}
 		p.done = known == end;
-		Guide.Step last = r.lines.get(end - 1).step;
+		Guide.Step last = r.line(end - 1).step;
 		p.open = !p.done && (untouched || QuestProgress.disproven(p.quest, last, f));
 		HelperWatch.Look look = p.done || watch == null ? HelperWatch.Look.UNKNOWN : watch.now(r, start, f, told);
 		p.exact = look.exact >= known;
 		// What the player ticked and the game does not contradict counts for the step, not for the part.
 		int line = known;
-		while (line < end && t.tick(line) != Tracker.Tick.OPEN)
+		while (line < end && !t.isOpen(line))
 		{
 			line++;
 		}
@@ -220,7 +216,7 @@ final class Stuck
 	private static Option option(Route r, Part p, Facts f, String moved, String picked)
 	{
 		Option o = new Option(p);
-		Line l = r.lines.get(p.line);
+		Line l = r.line(p.line);
 		if (p.title.equals(picked))
 		{
 			o.sign(4, "opened by hand");

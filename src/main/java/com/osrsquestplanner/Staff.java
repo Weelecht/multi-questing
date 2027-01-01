@@ -1,6 +1,7 @@
 package com.osrsquestplanner;
 
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The staff that a fairy ring and the door to Zanaris ask for. The wiki on Fairy ring and Zanaris: a dramen staff or a lunar staff has to be in your hand.
@@ -39,17 +40,12 @@ final class Staff
 		UNKNOWN
 	}
 
+	@RequiredArgsConstructor
 	static final class Hint
 	{
 		final String text;
 		/** There is no staff at all: more than a reminder. */
 		final boolean missing;
-
-		Hint(String text, boolean missing)
-		{
-			this.text = text;
-			this.missing = missing;
-		}
 	}
 
 	private Staff()
@@ -113,7 +109,7 @@ final class Staff
 		boolean door = DOOR.equals(use.why);
 		boolean here = use.at == stop.n;
 		// At the stop itself the ride is the travel line, and the door lies behind you once you are in Zanaris.
-		boolean over = here && (door ? inZanaris(f.here()) : line.kind != Line.Kind.TRAVEL);
+		boolean over = here && (door ? inZanaris(f.here()) : !line.isTravel());
 		if (over || (s == State.CARRIED && !here))
 		{
 			return null;

@@ -1,11 +1,8 @@
 package com.osrsquestplanner;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonParseException;
+import com.google.gson.*;
 import java.io.Reader;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /**
  * How Quest Helper picks the step it shows, and where each of its steps lies among ours (helper-steps.json, made by
@@ -23,7 +20,6 @@ class HelperSteps
 
 	String format;
 	int version;
-	String commit;
 	String helperVersion;
 	/** The quest steps it was made for: Guide.stamp. */
 	String stamp;
@@ -104,7 +100,7 @@ class HelperSteps
 		{
 			if (ordered == null)
 			{
-				Map<Integer, Integer> sure = new java.util.TreeMap<>();
+				Map<Integer, Integer> sure = new TreeMap<>();
 				if (place != null)
 				{
 					place.forEach((k, p) ->

@@ -1,35 +1,22 @@
 package com.osrsquestplanner;
 
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Graphics2D;
-import java.awt.Rectangle;
-import java.awt.RenderingHints;
-import java.awt.Stroke;
+import java.awt.*;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
-import java.util.ArrayList;
+import java.util.*;
 import java.util.List;
-import java.util.TreeMap;
 import javax.inject.Inject;
-import net.runelite.api.CameraFocusableEntity;
-import net.runelite.api.Client;
-import net.runelite.api.Perspective;
+import net.runelite.api.*;
 import net.runelite.api.Point;
-import net.runelite.api.WorldView;
-import net.runelite.api.coords.LocalPoint;
-import net.runelite.api.coords.WorldPoint;
-import net.runelite.client.ui.overlay.Overlay;
-import net.runelite.client.ui.overlay.OverlayLayer;
-import net.runelite.client.ui.overlay.OverlayPosition;
-import net.runelite.client.ui.overlay.tooltip.Tooltip;
-import net.runelite.client.ui.overlay.tooltip.TooltipManager;
+import net.runelite.api.coords.*;
+import net.runelite.client.ui.overlay.*;
+import net.runelite.client.ui.overlay.tooltip.*;
 
 /**
  * The place on the minimap: a dot when it is exact, a ring when it is approximate. And the next steps as numbered signs with the walks between
  * them.
  */
-class MinimapOverlay extends Overlay
+class MinimapOverlay extends Drawing
 {
 	/** How far from the middle a sign and a line may be, in pixels: a sign has to stay inside the round map. */
 	private static final int SIGNS = 62;
@@ -38,9 +25,6 @@ class MinimapOverlay extends Overlay
 	/** Squares of a walk further apart than this have a teleport, a ship or a ladder between them: no line there. */
 	static final int STRIDE = 2;
 
-	private final Client client;
-	private final PlannerRoutePlugin plugin;
-	private final PlannerRouteConfig config;
 	private final Scene scene;
 	private final TooltipManager tooltips;
 	/** The mark of the current place, made again only when its colour or kind changes: this is drawn in every frame. */
@@ -61,14 +45,9 @@ class MinimapOverlay extends Overlay
 	@Inject
 	MinimapOverlay(Client client, PlannerRoutePlugin plugin, PlannerRouteConfig config, Scene scene, TooltipManager tooltips)
 	{
-		super(plugin);
-		this.client = client;
-		this.plugin = plugin;
-		this.config = config;
+		super(client, plugin, config, OverlayLayer.ABOVE_WIDGETS);
 		this.scene = scene;
 		this.tooltips = tooltips;
-		setPosition(OverlayPosition.DYNAMIC);
-		setLayer(OverlayLayer.ABOVE_WIDGETS);
 	}
 
 	@Override
@@ -155,7 +134,7 @@ class MinimapOverlay extends Overlay
 			boolean edge = false;
 			if (view.isInstance())
 			{
-				for (WorldPoint w : WorldPoint.toLocalInstance(view, new WorldPoint(s.spot.x, s.spot.y, s.spot.plane)))
+				for (WorldPoint w : WorldPoint.toLocalInstance(view, s.spot.world()))
 				{
 					LocalPoint l = LocalPoint.fromWorld(view, w);
 					p = l != null && Math.hypot(l.getX() - middle.getX(), l.getY() - middle.getY()) <= most ? l : p;

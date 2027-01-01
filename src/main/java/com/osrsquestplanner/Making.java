@@ -1,15 +1,14 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 
 /**
  * How to make a thing, in plain words: which item to use on which, on what thing, or which menu option to choose. Where nobody knows the
  * order of the actions, only what is needed: an order is never made up. No RuneLite in here.
  */
+@RequiredArgsConstructor
 final class Making
 {
 	enum Kind
@@ -31,15 +30,6 @@ final class Making
 	final List<Line.Use> order;
 	/** The order counts: the outlines get a 1 and a 2. */
 	final boolean numbered;
-
-	private Making(Kind kind, boolean full, String text, List<Line.Use> order, boolean numbered)
-	{
-		this.kind = kind;
-		this.full = full;
-		this.text = text;
-		this.order = Collections.unmodifiableList(order);
-		this.numbered = numbered;
-	}
 
 	/**
 	 * uses: the materials and the tools, as the route or the recipe names them. from: the place to make it at, or empty for something
@@ -159,7 +149,7 @@ final class Making
 		return ("aeiou".indexOf(low.charAt(0)) >= 0 ? "an " : "a ") + item;
 	}
 
-	private static final List<String> MASS = java.util.Arrays.asList("leather", "glass", "paste", "clay", "flour", "dough", "water", "milk", "tar", "meat", "beef", "chicken", "wool", "sand", "ash", "essence", "ore", "dye", "oil", "charcoal", "coal", "dust", "bonemeal", "thread", "silk", "cheese", "butter", "cream", "bread", "flax", "hair", "fur", "armour", "mail", "chainmail", "food", "compost", "paper", "papyrus", "cloth", "wax", "sulphur", "salt", "sugar", "bait");
+	private static final List<String> MASS = Arrays.asList("leather", "glass", "paste", "clay", "flour", "dough", "water", "milk", "tar", "meat", "beef", "chicken", "wool", "sand", "ash", "essence", "ore", "dye", "oil", "charcoal", "coal", "dust", "bonemeal", "thread", "silk", "cheese", "butter", "cream", "bread", "flax", "hair", "fur", "armour", "mail", "chainmail", "food", "compost", "paper", "papyrus", "cloth", "wax", "sulphur", "salt", "sugar", "bait");
 
 	/** A place without what the wiki adds to tell pages apart: "Furnace (Elemental Workshop)" is the Furnace. */
 	static String plain(String name)

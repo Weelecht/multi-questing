@@ -1,6 +1,9 @@
 package com.osrsquestplanner;
 
+import lombok.RequiredArgsConstructor;
+
 /** One thing to take out of the bank before leaving it: the runes or the item of a teleport on the way, or coins for what is bought later. */
+@RequiredArgsConstructor
 final class Take
 {
 	final String name;
@@ -17,16 +20,6 @@ final class Take
 	Take(String name, int[] ids, int amount, String why, boolean about)
 	{
 		this(name, ids, amount, why, about, false);
-	}
-
-	private Take(String name, int[] ids, int amount, String why, boolean about, boolean net)
-	{
-		this.name = name;
-		this.ids = ids.clone();
-		this.amount = amount;
-		this.why = why == null ? "" : why;
-		this.about = about;
-		this.net = net;
 	}
 
 	/** For a source that has looked into the inventory itself, as the teleports do for runes, staffs and charges. */

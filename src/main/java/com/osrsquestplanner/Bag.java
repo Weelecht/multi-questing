@@ -1,7 +1,6 @@
 package com.osrsquestplanner;
 
-import java.util.Collections;
-import java.util.Map;
+import java.util.*;
 
 /** The items you carry, wear, and had in the bank when you last opened it. */
 class Bag
@@ -11,10 +10,10 @@ class Bag
 		CARRIED, NOTED, BANK, MISSING, UNKNOWN
 	}
 
-	private Map<Integer, Integer> carried = Collections.emptyMap();
-	private Map<Integer, Integer> worn = Collections.emptyMap();
+	private Map<Integer, Integer> carried = Map.of();
+	private Map<Integer, Integer> worn = Map.of();
 	/** What you carry as bank notes, under the number of the item itself. */
-	private Map<Integer, Integer> noted = Collections.emptyMap();
+	private Map<Integer, Integer> noted = Map.of();
 	private Map<Integer, Integer> bank;
 	/** Whether the runes for a spell are there in place of its tablet; null: nobody looks, and the tablet is asked for. */
 	Spells spells;

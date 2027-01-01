@@ -1,15 +1,9 @@
 package com.osrsquestplanner;
 
 import com.osrsquestplanner.connect.ShortestPathConnection;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import javax.inject.Inject;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.coords.WorldPoint;
 
@@ -19,6 +13,7 @@ import net.runelite.api.coords.WorldPoint;
  * So an interrupted question is asked again, always, and nothing but a real answer counts as one. All on the client thread.
  */
 @Slf4j
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 class Walks
 {
 	/** Without the world map, a walk is only asked for when one of its ends is this near: others cannot be on the minimap. */
@@ -36,7 +31,7 @@ class Walks
 	/** What we know of one walk. */
 	private static class Known
 	{
-		private List<WorldPoint> squares = Collections.emptyList();
+		private List<WorldPoint> squares = List.of();
 		/** When to ask, or to ask again. */
 		private int due;
 		/** The free teleports it does without. */
@@ -46,7 +41,7 @@ class Walks
 		/** Where it ends, or null. */
 		private Spot end;
 		/** What there is to click on it, in order: doors, ladders, boats. */
-		private List<Passage> passages = Collections.emptyList();
+		private List<Passage> passages = List.of();
 		/** Shortest Path has told this walk. */
 		private boolean told;
 	}
@@ -70,12 +65,6 @@ class Walks
 	/** You stand at most this far from the place of a step. */
 	private static final int BESIDE = 12;
 
-	@Inject
-	Walks(ShortestPathConnection shortestPath)
-	{
-		this.shortestPath = shortestPath;
-	}
-
 	void clear()
 	{
 		known.clear();
@@ -88,7 +77,7 @@ class Walks
 	List<WorldPoint> of(Ahead.Leg l)
 	{
 		Known k = known.get(l.key());
-		return k == null ? Collections.emptyList() : k.squares;
+		return k == null ? List.of() : k.squares;
 	}
 
 	/** What there is to click on a walk, in order, or null while it is not known. For the marks in the world (Coming). */
@@ -145,7 +134,7 @@ class Walks
 	private Spot start(Ahead.Leg leg)
 	{
 		Spot end = leg.first ? stand : null;
-		for (Map.Entry<String, Ahead.Leg> e : wanted.entrySet())
+		for (var e : wanted.entrySet())
 		{
 			Known k = e.getValue().to.same(leg.from) ? known.get(e.getKey()) : null;
 			end = end == null && k != null ? k.end : end;
@@ -213,7 +202,7 @@ class Walks
 		{
 			return;
 		}
-		for (Map.Entry<String, Ahead.Leg> e : wanted.entrySet())
+		for (var e : wanted.entrySet())
 		{
 			Known k = known.computeIfAbsent(e.getKey(), x -> new Known());
 			Set<Cooldown> without = without(e.getKey());
@@ -226,12 +215,7 @@ class Walks
 			k.due = now + PATIENCE;
 			k.without = without;
 			k.start = start;
-			shortestPath.ask(WHO + e.getKey(), point(start), point(e.getValue().to), Cooldown.settings(without));
+			shortestPath.ask(WHO + e.getKey(), start.world(), e.getValue().to.world(), Cooldown.settings(without));
 		}
-	}
-
-	private static WorldPoint point(Spot s)
-	{
-		return new WorldPoint(s.x, s.y, s.plane);
 	}
 }

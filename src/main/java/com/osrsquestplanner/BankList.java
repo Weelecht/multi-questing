@@ -1,18 +1,12 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import com.google.common.primitives.Ints;
+import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
-import javax.inject.Inject;
-import javax.inject.Singleton;
-import net.runelite.api.Client;
-import net.runelite.api.Item;
-import net.runelite.api.ItemContainer;
+import javax.inject.*;
+import lombok.RequiredArgsConstructor;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarbitID;
 
@@ -21,6 +15,7 @@ import net.runelite.api.gameval.VarbitID;
  * Worked out again only when a tick has passed or the inventory or the bank changed; in between the overlays read the same list. On the client thread.
  */
 @Singleton
+@RequiredArgsConstructor
 final class BankList
 {
 	/** Asked at most once a tick, on the client thread. Never null: an empty list when nothing is needed. */
@@ -29,6 +24,7 @@ final class BankList
 		List<Take> takes(Tracker tracker, BankStretch stretch);
 	}
 
+	@RequiredArgsConstructor
 	static final class Row
 	{
 		final String name;
@@ -46,28 +42,9 @@ final class BankList
 		/** "tab 3" or "main tab" while the bank is open and has it, else null. */
 		String place;
 
-		Row(String name, int[] ids, int amount, int with, int inBank, int left, String why, boolean about)
-		{
-			this.name = name;
-			this.ids = ids;
-			this.amount = amount;
-			this.with = with;
-			this.inBank = inBank;
-			this.left = left;
-			this.why = why;
-			this.about = about;
-		}
-
 		boolean has(int id)
 		{
-			for (int i : ids)
-			{
-				if (i == id)
-				{
-					return true;
-				}
-			}
-			return false;
+			return Ints.contains(ids, id);
 		}
 	}
 
@@ -79,7 +56,7 @@ final class BankList
 	private final Client client;
 	private final Banks banks;
 	private Bag bag;
-	private List<Row> rows = Collections.emptyList();
+	private List<Row> rows = List.of();
 	private BankStretch stretch;
 	private int tick = -1;
 	private int position = -1;
@@ -91,13 +68,6 @@ final class BankList
 	BankList(PlannerRoutePlugin plugin, Client client, Banks banks)
 	{
 		this(plugin::tracker, client, banks);
-	}
-
-	BankList(Supplier<Tracker> tracker, Client client, Banks banks)
-	{
-		this.tracker = tracker;
-		this.client = client;
-		this.banks = banks;
 	}
 
 	void add(Source s)
@@ -123,7 +93,7 @@ final class BankList
 	void stop()
 	{
 		bag = null;
-		rows = Collections.emptyList();
+		rows = List.of();
 		stretch = null;
 	}
 
@@ -156,7 +126,7 @@ final class BankList
 		Tracker t = tracker.get();
 		if (t == null || bag == null)
 		{
-			rows = Collections.emptyList();
+			rows = List.of();
 			stretch = null;
 			seen = null;
 			return rows;
@@ -194,11 +164,11 @@ final class BankList
 				same.computeIfAbsent((t.net ? "n" : "a") + Arrays.toString(ids), k -> new ArrayList<>()).add(t);
 			}
 		}
-		Map<Integer, Integer> pouch = Pouch.in(bag.carried()) ? Pouch.runes(client) : Collections.emptyMap();
+		Map<Integer, Integer> pouch = Pouch.in(bag.carried()) ? Pouch.runes(client) : Map.of();
 		ItemContainer open = client.getItemContainer(InventoryID.BANK);
 		Item[] items = open == null ? null : open.getItems();
 		List<Row> out = new ArrayList<>();
-		for (List<Take> list : same.values())
+		for (var list : same.values())
 		{
 			Take first = list.get(0);
 			long amount = 0;

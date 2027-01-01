@@ -1,16 +1,12 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.stream.IntStream;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
+import java.util.*;
+import java.util.regex.*;
+import java.util.stream.*;
+import lombok.RequiredArgsConstructor;
 
 /** What comes after the step in the box, in as few words as we can: what to do, what to have, and whether it is dangerous. No RuneLite in here. */
+@RequiredArgsConstructor
 class Next
 {
 	private static final int LONGEST = 60;
@@ -41,18 +37,6 @@ class Next
 	/** For the box: only which quest, who and where, such as "Cold War: Larry, Rellekka". */
 	final String where;
 
-	private Next(String way, String action, boolean danger, boolean fight, String foes, List<Shown.Need> needs, boolean stop, String where)
-	{
-		this.where = where;
-		this.way = way;
-		this.action = action;
-		this.danger = danger;
-		this.fight = fight;
-		this.foes = foes;
-		this.needs = needs;
-		this.stop = stop;
-	}
-
 	/** After a task of a diary that Quest Helper shows before the one the plan stands at: that one comes next. */
 	static Next then(Line l)
 	{
@@ -63,7 +47,7 @@ class Next
 	private static int after(Tracker t, int n, boolean danger)
 	{
 		Line now = t.current();
-		if (danger || now == null || now.kind != Line.Kind.TRAVEL || t.route.lines.get(n).stop != now.stop)
+		if (danger || now == null || !now.isTravel() || t.route.line(n).stop != now.stop)
 		{
 			return n;
 		}
@@ -76,18 +60,18 @@ class Next
 	{
 		List<Line> lines = t.route.lines;
 		Line l = lines.get(n);
-		if (l.kind == Line.Kind.TRAVEL)
+		if (l.isTravel())
 		{
 			int there = t.todo(n + 1);
 			l = there < lines.size() && lines.get(there).stop == l.stop ? lines.get(there) : l;
 		}
 		RouteFile.Stop stop = t.route.stop(l);
 		String place = l.home ? "your own house" : stop.place + (stop.area.isEmpty() || stop.area.equals(stop.place) ? "" : ", " + stop.area);
-		if (l.kind == Line.Kind.BANK)
+		if (l.isBank())
 		{
 			return l.bank != null && l.bank.name != null ? l.bank.name : "bank, " + place;
 		}
-		if (l.kind == Line.Kind.PICKUP)
+		if (l.isPickup())
 		{
 			return l.item + ": " + place;
 		}
@@ -124,7 +108,7 @@ class Next
 		}
 		Line l = lines.get(n);
 		String way = null;
-		if (near && l.kind == Line.Kind.TRAVEL)
+		if (near && l.isTravel())
 		{
 			// Warn before the journey: after it there may be no bank.
 			int there = t.todo(n + 1);
@@ -150,9 +134,9 @@ class Next
 		}
 		List<Guide.Item> more = items.values().stream().filter(i -> asked.stream().noneMatch(a -> a.names(i))).collect(Collectors.toList());
 		needs.addAll(Shown.Need.list(more, bag, true));
-		String title = l.kind != Line.Kind.STEP || l.title.equals(t.goal().title) ? "" : l.title;
+		String title = !l.isStep() || l.title.equals(t.goal().title) ? "" : l.title;
 		// What is in the bank already is taken out, not bought.
-		boolean seen = l.kind == Line.Kind.PICKUP && l.has().length > 0;
+		boolean seen = l.isPickup() && l.has().length > 0;
 		int owned = seen ? bag.owned(l.has()) : 0;
 		int carried = seen ? bag.carried(l.has()) : 0;
 		boolean banked = seen && l.stock > 0 && owned >= l.stock && carried < l.toCarry();
@@ -183,7 +167,7 @@ class Next
 		for (int i = first; i < end; i++)
 		{
 			Guide.Step s = lines.get(i).step;
-			if (s != null && t.tick(i) == Tracker.Tick.OPEN)
+			if (s != null && t.isOpen(i))
 			{
 				made.items(lines.get(i)).stream().filter(x -> !x.maybe && !x.here).forEach(x -> items.merge(x.name, x, Made::merge));
 			}
@@ -191,9 +175,9 @@ class Next
 		for (int i = from; i < end; i++)
 		{
 			Line got = lines.get(i);
-			if (got.kind == Line.Kind.PICKUP && t.tick(i) == Tracker.Tick.OPEN)
+			if (got.isPickup() && t.isOpen(i))
 			{
-				items.values().removeIf(x -> x.name.equalsIgnoreCase(got.item) || IntStream.of(x.ids).anyMatch(id -> IntStream.of(got.ids).anyMatch(o -> o == id)));
+				items.values().removeIf(x -> x.name.equalsIgnoreCase(got.item) || Needs.overlap(x.ids, got.ids));
 			}
 		}
 	}
@@ -219,7 +203,7 @@ class Next
 	static String action(Line l, int n)
 	{
 		// "Buy 2 Rope": where comes later, and the map shows it.
-		return l.kind == Line.Kind.PICKUP ? l.text.substring(0, l.text.indexOf(' ') + 1) + (n > 1 ? n + " " : "") + l.item : brief(l.text);
+		return l.isPickup() ? l.text.substring(0, l.text.indexOf(' ') + 1) + (n > 1 ? n + " " : "") + l.item : brief(l.text);
 	}
 
 	/** The first thing that a text says to do. Dots show where a sentence was cut in the middle. */

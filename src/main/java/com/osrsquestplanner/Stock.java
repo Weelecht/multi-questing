@@ -1,16 +1,10 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.IntFunction;
-import java.util.function.IntPredicate;
+import com.google.common.primitives.Ints;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import lombok.RequiredArgsConstructor;
 
 /**
  * One answer for every thing the player has, in the pack, worn or in the bank as it was last seen: when the route next uses it, how many
@@ -20,6 +14,7 @@ import java.util.function.IntPredicate;
  * what can go into the bank now, and with Room whether the pack has the places that the coming steps fill.
  * Nothing is assumed: a thing the route never names is the player's own and is never called useless. No RuneLite in here.
  */
+@RequiredArgsConstructor
 final class Stock
 {
 	/** Up to so many steps away a use is "next". */
@@ -45,14 +40,18 @@ final class Stock
 		OWN
 	}
 
+	@RequiredArgsConstructor
 	enum Where
 	{
-		WORN, WITH, NOTES, BANK, MISSING, UNSEEN,
+		WORN("wearing"), WITH("with you"), NOTES("as notes"), BANK("in bank"), MISSING("missing"), UNSEEN("bank not seen"),
 		/** Not with the player, and a quest hands it out before it is used. */
-		GIVEN
+		GIVEN("from the quest");
+
+		final String words;
 	}
 
 	/** What the player has, by the number of the item. A note counts under the item's own number, apart from the items themselves. */
+	@RequiredArgsConstructor
 	static final class Held
 	{
 		final Map<Integer, Integer> pack;
@@ -66,15 +65,6 @@ final class Stock
 		IntPredicate stacks = id -> false;
 		/** The game's name of an item, or null. */
 		IntFunction<String> names = id -> null;
-
-		Held(Map<Integer, Integer> pack, Map<Integer, Integer> notes, Map<Integer, Integer> worn, Map<Integer, Integer> bank, int free)
-		{
-			this.pack = pack;
-			this.notes = notes;
-			this.worn = worn;
-			this.bank = bank;
-			this.free = free;
-		}
 
 		boolean stack(int[] ids)
 		{
@@ -155,6 +145,7 @@ final class Stock
 	}
 
 	/** Everything a route names, by the number of the item. Made once for a route: nothing in it depends on the game. */
+	@RequiredArgsConstructor
 	static final class Index
 	{
 		final Route route;
@@ -168,13 +159,7 @@ final class Stock
 		/** What the plan takes along as food somewhere on the route: it fills the places that are left, and gives way to everything else. */
 		private final Set<Integer> food = new HashSet<>();
 
-		private Index(Route route, RoomTable table, Teleports tele)
-		{
-			this.route = route;
-			this.table = table == null ? RoomTable.NONE : table;
-			this.tele = tele;
-		}
-
+		@RequiredArgsConstructor
 		private static final class Given
 		{
 			final String quest;
@@ -182,32 +167,17 @@ final class Stock
 			final int[] ids;
 			int last;
 			boolean gone;
-
-			Given(String quest, String name, int[] ids, int last)
-			{
-				this.quest = quest;
-				this.name = name;
-				this.ids = ids;
-				this.last = last;
-			}
 		}
 
 		/** Whether the plan carries this as food. */
 		boolean food(int[] ids)
 		{
-			for (int id : ids)
-			{
-				if (food.contains(id))
-				{
-					return true;
-				}
-			}
-			return false;
+			return !Collections.disjoint(food, Ints.asList(ids));
 		}
 
 		static Index of(Route r, RoomTable table, Teleports tele)
 		{
-			Index x = new Index(r, table, tele);
+			Index x = new Index(r, table == null ? RoomTable.NONE : table, tele);
 			int size = r.lines.size();
 			Map<Integer, Integer> stopOf = new HashMap<>();
 			for (int s = 0; s < r.file.stops.size(); s++)
@@ -217,8 +187,8 @@ final class Stock
 			Map<String, List<Integer>> steps = new HashMap<>();
 			for (int i = 0; i < size; i++)
 			{
-				Line l = r.lines.get(i);
-				if (l.kind == Line.Kind.STEP)
+				Line l = r.line(i);
+				if (l.isStep())
 				{
 					steps.computeIfAbsent(l.title, k -> new ArrayList<>()).add(i);
 				}
@@ -226,8 +196,8 @@ final class Stock
 			List<Given> given = new ArrayList<>();
 			for (int i = 0; i < size; i++)
 			{
-				Line l = r.lines.get(i);
-				List<RoomTable.Event> events = l.kind == Line.Kind.STEP && l.step != null ? x.table.events(l.title, l.step.n) : Collections.emptyList();
+				Line l = r.line(i);
+				List<RoomTable.Event> events = l.isStep() && l.step != null ? x.table.events(l.title, l.step.n) : List.of();
 				for (Needs.Ask a : Needs.asks(r, i))
 				{
 					if (a.ids.length == 0 || coins(a.ids))
@@ -243,17 +213,11 @@ final class Stock
 						u.spent |= e.places < 0 && !e.least && Needs.overlap(e.ids, a.ids);
 					}
 					x.add(u);
-					if (l.kind != Line.Kind.STEP)
+					if (!l.isStep())
 					{
 						continue;
 					}
-					Given g = find(given, l.title, a.ids);
-					if (g == null && a.here)
-					{
-						g = new Given(l.title, a.name, a.ids, i);
-						given.add(g);
-						x.gives(a.ids, i);
-					}
+					Given g = a.here ? x.give(given, l.title, a.name, a.ids, i) : find(given, l.title, a.ids);
 					if (g != null)
 					{
 						g.last = i;
@@ -262,43 +226,34 @@ final class Stock
 				}
 				for (RoomTable.Event e : events)
 				{
-					for (int id : e.ids)
-					{
-						x.named.add(id);
-						x.names.putIfAbsent(id, e.item);
-					}
+					x.name(e.item, e.ids);
 					// What a step has picked up or hands out that its own list does not name.
-					if (e.places > 0 && e.ids.length > 0 && !coins(e.ids) && find(given, l.title, e.ids) == null)
+					if (e.places > 0)
 					{
-						given.add(new Given(l.title, e.item, e.ids, i));
-						x.gives(e.ids, i);
+						x.give(given, l.title, e.item, e.ids, i);
 					}
 				}
 				// What a step makes is the quest's own thing as well: a later step can use it without naming it.
-				if (l.kind == Line.Kind.STEP && l.step != null && l.step.makes != null)
+				if (l.isStep() && l.step != null)
 				{
 					for (Guide.Product p : l.step.makes)
 					{
-						if (p.ids != null && p.ids.length > 0 && !coins(p.ids) && find(given, l.title, p.ids) == null)
-						{
-							given.add(new Given(l.title, p.name, p.ids, i));
-							x.gives(p.ids, i);
-						}
+						x.give(given, l.title, p.name, p.ids, i);
 					}
 				}
-				if (l.kind == Line.Kind.PICKUP && l.ids.length > 0 && !coins(l.ids))
+				if (l.isPickup() && l.ids.length > 0 && !coins(l.ids))
 				{
 					Use u = new Use(i, i + 1, l.item, l.ids, l.toCarry(), "the route gets more here");
 					u.fetch = true;
 					x.add(u);
 				}
-				if (l.kind == Line.Kind.BANK && l.bank != null)
+				if (l.isBank() && l.bank != null)
 				{
 					for (BankVisit.Item it : l.bank.put)
 					{
 						x.name(it.item, it.ids);
 					}
-					for (BankVisit.Item it : l.bank.box ? Collections.<BankVisit.Item>emptyList() : l.bank.take)
+					for (BankVisit.Item it : l.bank.box ? List.<BankVisit.Item>of() : l.bank.take)
 					{
 						if (it.ids.length == 0 || coins(it.ids))
 						{
@@ -306,22 +261,19 @@ final class Stock
 						}
 						if (it.food)
 						{
-							for (int id : it.ids)
-							{
-								x.food.add(id);
-							}
+							x.food.addAll(Ints.asList(it.ids));
 						}
 						Integer first = it.stop > 0 ? stopOf.get(it.stop) : null;
 						Integer last = first == null ? null : stopOf.get(Math.max(it.stop, it.until));
 						int a = first == null ? i + 1 : Math.max(i + 1, r.firstLine(first));
 						// whole: there may be more uses than the plan names, up to the next bank visit and no further.
 						int b = it.whole || first == null ? nextBank(r, i) : r.endLine(last == null ? first : last);
-						String what = it.quest != null && !it.quest.isEmpty() ? it.quest : it.make != null && !it.make.isEmpty() ? "to make " + it.make : it.teleport ? "teleports" : "the plan's list";
+						String what = !it.quest.isEmpty() ? it.quest : !it.make.isEmpty() ? "to make " + it.make : it.teleport ? "teleports" : "the plan's list";
 						Use u = new Use(Math.min(a, size - 1), b, it.item, it.ids, it.quantity, what);
 						u.plan = true;
 						u.tool = it.whole || it.until > it.stop;
 						u.travel = it.teleport;
-						u.spent = it.make != null && !it.make.isEmpty();
+						u.spent = !it.make.isEmpty();
 						x.add(u);
 					}
 				}
@@ -329,46 +281,24 @@ final class Stock
 			// A thing that a quest hands out stays with the player while that quest has steps left, unless it is known to be gone.
 			for (Given g : given)
 			{
-				List<Integer> lines = steps.get(g.quest);
-				if (g.gone || lines == null)
+				if (!g.gone)
 				{
-					continue;
-				}
-				for (int line : lines)
-				{
-					if (line > g.last)
-					{
-						Use u = new Use(line, lines.get(lines.size() - 1) + 1, g.name, g.ids, 1, g.quest);
-						u.vague = true;
-						x.add(u);
-						break;
-					}
+					x.maybe(steps.getOrDefault(g.quest, List.of()), g.last, g.name, g.ids, 1, g.quest);
 				}
 			}
 			// What the route gets for a quest that never names it: that quest may still ask for it.
 			for (int i = 0; i < size; i++)
 			{
-				Line l = r.lines.get(i);
-				if (l.kind != Line.Kind.PICKUP || l.ids.length == 0 || coins(l.ids))
+				Line l = r.line(i);
+				if (!l.isPickup() || l.ids.length == 0 || coins(l.ids))
 				{
 					continue;
 				}
 				for (String q : l.quests)
 				{
-					List<Integer> lines = steps.get(q);
-					if (lines == null || x.names(l.ids, q))
+					if (!x.names(l.ids, q))
 					{
-						continue;
-					}
-					for (int line : lines)
-					{
-						if (line > i)
-						{
-							Use u = new Use(line, lines.get(lines.size() - 1) + 1, l.item, l.ids, l.toCarry(), q);
-							u.vague = true;
-							x.add(u);
-							break;
-						}
+						x.maybe(steps.getOrDefault(q, List.of()), i, l.item, l.ids, l.toCarry(), q);
 					}
 				}
 			}
@@ -387,7 +317,7 @@ final class Stock
 					u.travel = true;
 					x.add(u);
 				}
-				if (tele == null || stop.travel == null || stop.travel.isEmpty() || r.lines.get(first).kind != Line.Kind.TRAVEL)
+				if (tele == null || stop.travel == null || stop.travel.isEmpty() || !r.line(first).isTravel())
 				{
 					continue;
 				}
@@ -437,7 +367,7 @@ final class Stock
 		{
 			for (int i = from + 1; i < r.lines.size(); i++)
 			{
-				if (r.lines.get(i).kind == Line.Kind.BANK && !r.lines.get(i).bank.box)
+				if (r.line(i).isBank() && !r.line(i).bank.box)
 				{
 					return i;
 				}
@@ -451,18 +381,18 @@ final class Stock
 			Set<String> used = new HashSet<>();
 			for (int id : ids)
 			{
-				for (Use u : byId.getOrDefault(id, Collections.emptyList()))
+				for (Use u : byId.getOrDefault(id, List.of()))
 				{
-					if (u.line < from && !u.fetch && !u.spent && t.route.lines.get(u.line).kind == Line.Kind.STEP)
+					if (u.line < from && !u.fetch && !u.spent && t.route.line(u.line).isStep())
 					{
-						used.add(t.route.lines.get(u.line).title);
+						used.add(t.route.line(u.line).title);
 					}
 				}
 			}
 			for (int i = Math.max(0, from); !used.isEmpty() && i < t.route.lines.size(); i++)
 			{
-				Line l = t.route.lines.get(i);
-				if (l.kind == Line.Kind.STEP && t.tick(i) == Tracker.Tick.OPEN && used.contains(l.title))
+				Line l = t.route.line(i);
+				if (l.isStep() && t.isOpen(i) && used.contains(l.title))
 				{
 					return true;
 				}
@@ -482,12 +412,32 @@ final class Stock
 			return null;
 		}
 
-		private void gives(int[] ids, int line)
+		/** The quest hands this out at this line, unless it is known to do so at an earlier one. @return it, or null for coins and for what has no number */
+		private Given give(List<Given> given, String quest, String name, int[] ids, int line)
 		{
-			for (int id : ids)
+			Given g = find(given, quest, ids);
+			if (g == null && ids.length > 0 && !coins(ids))
 			{
-				gives.computeIfAbsent(id, k -> new ArrayList<>()).add(line);
+				g = new Given(quest, name, ids);
+				g.last = line;
+				given.add(g);
+				for (int id : ids)
+				{
+					gives.computeIfAbsent(id, k -> new ArrayList<>()).add(line);
+				}
 			}
+			return g;
+		}
+
+		/** The next step of the quest after this line may ask for it, or a later one. steps: the lines of the quest's steps. */
+		private void maybe(List<Integer> steps, int after, String name, int[] ids, int quantity, String quest)
+		{
+			steps.stream().filter(line -> line > after).findFirst().ifPresent(line ->
+			{
+				Use u = new Use(line, steps.get(steps.size() - 1) + 1, name, ids, quantity, quest);
+				u.vague = true;
+				add(u);
+			});
 		}
 
 		/** The number of the stop at which a quest hands one of these out, at a line from a up to b that is still open; 0 when none does. */
@@ -495,11 +445,11 @@ final class Stock
 		{
 			for (int id : ids)
 			{
-				for (int line : gives.getOrDefault(id, Collections.emptyList()))
+				for (int line : gives.getOrDefault(id, List.of()))
 				{
-					if (line >= a && line <= b && t.tick(line) == Tracker.Tick.OPEN)
+					if (line >= a && line <= b && t.isOpen(line))
 					{
-						return route.file.stops.get(route.lines.get(line).stop).n;
+						return route.file.stops.get(route.line(line).stop).n;
 					}
 				}
 			}
@@ -529,7 +479,7 @@ final class Stock
 		{
 			for (int id : ids)
 			{
-				for (Use u : byId.getOrDefault(id, Collections.emptyList()))
+				for (Use u : byId.getOrDefault(id, List.of()))
 				{
 					if (!u.fetch && u.what.equals(quest))
 					{
@@ -545,7 +495,7 @@ final class Stock
 		{
 			for (int i = Math.max(u.line, from); i < u.end && i < route.lines.size(); i++)
 			{
-				if (t.tick(i) == Tracker.Tick.OPEN)
+				if (t.isOpen(i))
 				{
 					return i;
 				}
@@ -559,7 +509,7 @@ final class Stock
 			List<Use> all = byId.get(id);
 			if (all == null)
 			{
-				return Collections.emptyList();
+				return List.of();
 			}
 			List<Use> out = new ArrayList<>();
 			Map<Use, Integer> at = new HashMap<>();
@@ -599,7 +549,7 @@ final class Stock
 	/** One thing, or several that do the same job. */
 	static final class Row
 	{
-		final String name;
+		String name;
 		final List<Integer> members = new ArrayList<>();
 		Kind kind = Kind.OWN;
 		Where where = Where.MISSING;
@@ -647,19 +597,12 @@ final class Stock
 
 		boolean has(int[] ids)
 		{
-			for (int id : ids)
-			{
-				if (members.contains(id))
-				{
-					return true;
-				}
-			}
-			return false;
+			return !Collections.disjoint(members, Ints.asList(ids));
 		}
 
 		int[] ids()
 		{
-			return members.stream().mapToInt(Integer::intValue).toArray();
+			return Ints.toArray(members);
 		}
 
 		/** With the player in any way. */
@@ -727,16 +670,15 @@ final class Stock
 		String state()
 		{
 			int have = worn + pack;
-			String s = where == Where.WORN ? "wearing" : where == Where.WITH ? "with you" : where == Where.NOTES ? "as notes" : where == Where.BANK ? "in bank" : where == Where.UNSEEN ? "bank not seen" : where == Where.GIVEN ? "from the quest" : "missing";
 			if (need > 0 && have > need && (kind == Kind.NOW || kind == Kind.SOON))
 			{
 				return need + " of " + number(have) + " needed";
 			}
 			if (need > 0 && have < need && have > 0)
 			{
-				return have + " of " + need + " " + s;
+				return have + " of " + need + " " + where.words;
 			}
-			return s;
+			return where.words;
 		}
 
 		/** "2 Bucket of milk (stop 33)". */
@@ -771,24 +713,9 @@ final class Stock
 	final int bankStop;
 	private String key;
 
-	private Stock(List<Row> rows, Room room, boolean atBank, int bankStop)
-	{
-		this.rows = Collections.unmodifiableList(rows);
-		this.room = room;
-		this.atBank = atBank;
-		this.bankStop = bankStop;
-	}
-
 	private static boolean coins(int[] ids)
 	{
-		for (int id : ids)
-		{
-			if (id == Needs.COINS)
-			{
-				return true;
-			}
-		}
-		return false;
+		return Ints.contains(ids, Needs.COINS);
 	}
 
 	/**
@@ -808,9 +735,9 @@ final class Stock
 		int[] open = new int[size + 1];
 		for (int i = 0; i < size; i++)
 		{
-			open[i + 1] = open[i] + (t.tick(i) == Tracker.Tick.OPEN ? 1 : 0);
+			open[i + 1] = open[i] + (t.isOpen(i) ? 1 : 0);
 		}
-		int nowStop = from < size ? r.lines.get(from).stop : -1;
+		int nowStop = from < size ? r.line(from).stop : -1;
 
 		Set<Integer> ids = new LinkedHashSet<>(h.worn.keySet());
 		ids.addAll(h.pack.keySet());
@@ -859,9 +786,9 @@ final class Stock
 			int id = row.members.get(0);
 			// One kind of item under a wider name: the game's own name says more than "Pickaxe".
 			String exact = row.members.size() == 1 ? h.names.apply(id) : null;
-			Row named = exact == null || exact.equalsIgnoreCase(row.name) ? row : copy(row, exact);
-			rows.add(named);
-			classify(named, ahead, t, h, x, needs, takes, from, end, nowStop, open, own, keepTo);
+			row.name = exact == null || exact.equalsIgnoreCase(row.name) ? row.name : exact;
+			rows.add(row);
+			classify(row, ahead, t, h, x, needs, takes, from, end, nowStop, open, own, keepTo);
 		}
 		// In the bank, needed before the next bank, and more of it than the list of things to take out asks for: a step that uses up
 		// what a thing made before it has used up as well, or a need that the list knows under another name.
@@ -872,11 +799,7 @@ final class Stock
 			if ((row.kind == Kind.NOW || row.kind == Kind.SOON) && row.bank > 0 && lacks > 0 && (row.next == null || !row.next.travel)
 				&& takes.stream().noneMatch(b -> row.has(b.ids)) && row.members.stream().noneMatch(id -> "travel".equals(x.tool(id))))
 			{
-				int asked = 0;
-				for (Needs.Row n : needs.rows)
-				{
-					asked += n.ids.length > 0 && row.has(n.ids) ? n.toTake() : 0;
-				}
+				int asked = needs.rows.stream().filter(n -> row.has(n.ids)).mapToInt(Needs.Row::toTake).sum();
 				row.take = Math.max(0, Math.min(row.bank, lacks) - asked);
 			}
 		}
@@ -888,17 +811,14 @@ final class Stock
 				continue;
 			}
 			Row row = new Row(n.name);
-			for (int id : n.ids)
-			{
-				row.members.add(id);
-			}
+			row.members.addAll(Ints.asList(n.ids));
 			row.need = n.quantity;
 			row.where = n.state == Needs.State.UNSEEN ? Where.UNSEEN : Where.MISSING;
 			row.at = n.line >= 0 ? n.line : -1;
 			row.stop = n.stop;
 			row.steps = n.line >= 0 ? open[Math.min(size, n.line + 1)] - open[Math.min(size, from + 1)] : 0;
-			row.kind = n.line >= 0 && n.line < size && r.lines.get(n.line).stop != nowStop ? Kind.SOON : n.line < 0 && n.stop > 0 && nowStop >= 0 && n.stop != r.file.stops.get(nowStop).n ? Kind.SOON : Kind.NOW;
-			row.what = n.line >= 0 && n.line < size ? r.lines.get(n.line).title : "";
+			row.kind = n.line >= 0 && n.line < size && r.line(n.line).stop != nowStop ? Kind.SOON : n.line < 0 && n.stop > 0 && nowStop >= 0 && n.stop != r.file.stops.get(nowStop).n ? Kind.SOON : Kind.NOW;
+			row.what = n.line >= 0 && n.line < size ? r.line(n.line).title : "";
 			row.note = n.gets != null ? n.gets : n.unsure ? "The quest may hand it out." : null;
 			int handed = n.line >= 0 ? x.handed(t, n.ids, from, n.line) : 0;
 			if (handed > 0)
@@ -913,7 +833,7 @@ final class Stock
 		{
 			for (Row row : rows)
 			{
-				if (p.ids.length == 0 || !row.has(p.ids) || row.pack <= p.keep)
+				if (!row.has(p.ids) || row.pack <= p.keep)
 				{
 					continue;
 				}
@@ -925,13 +845,9 @@ final class Stock
 					}
 					// Thought to be needed only because its quest is still open, or because a step may want it. The plan knows what each step
 					// uses and takes it out again in time: it goes, and the list says when the plan has it back.
-					Integer stop = null;
-					for (int k = 0; k < r.file.stops.size() && stop == null; k++)
-					{
-						stop = p.stop > 0 && r.file.stops.get(k).n == p.stop ? Integer.valueOf(k) : null;
-					}
-					row.kind = stop == null ? Kind.DONE : Kind.LATER;
-					if (stop != null)
+					int stop = p.stop > 0 ? IntStream.range(0, r.file.stops.size()).filter(k -> r.file.stops.get(k).n == p.stop).findFirst().orElse(-1) : -1;
+					row.kind = stop < 0 ? Kind.DONE : Kind.LATER;
+					if (stop >= 0)
 					{
 						row.at = Math.max(from, r.firstLine(stop));
 						row.stop = p.stop;
@@ -953,7 +869,7 @@ final class Stock
 			{
 				for (Row row : rows)
 				{
-					if (k.ids.length > 0 && row.has(k.ids) && row.kind == Kind.LATER && needs.put.stream().noneMatch(p -> row.has(p.ids)))
+					if (row.has(k.ids) && row.kind == Kind.LATER && needs.put.stream().noneMatch(p -> row.has(p.ids)))
 					{
 						row.kind = Kind.KEEP;
 						row.put = 0;
@@ -1057,29 +973,16 @@ final class Stock
 		{
 			return null;
 		}
-		int stop = r.lines.get(from).stop;
-		for (int i = from; i >= 0 && r.lines.get(i).stop == stop; i--)
+		int stop = r.line(from).stop;
+		for (int i = from; i >= 0 && r.line(i).stop == stop; i--)
 		{
-			Line l = r.lines.get(i);
-			if (l.kind == Line.Kind.BANK && l.bank != null && !l.bank.box)
+			Line l = r.line(i);
+			if (l.isBank() && l.bank != null && !l.bank.box)
 			{
 				return l.bank;
 			}
 		}
 		return null;
-	}
-
-	private static Row copy(Row row, String name)
-	{
-		Row out = new Row(name);
-		out.members.addAll(row.members);
-		out.next = row.next;
-		out.stack = row.stack;
-		out.worn = row.worn;
-		out.pack = row.pack;
-		out.notes = row.notes;
-		out.bank = row.bank;
-		return out;
 	}
 
 	/** The first use that does something with the thing; when there is none, the first place where the route gets more of it. */
@@ -1096,7 +999,7 @@ final class Stock
 	}
 
 	/** How many are needed for these uses: everything that is used up taken together, and the most that one of the other uses asks for. */
-	private static int amount(List<Use> uses, int[] all)
+	private static int amount(List<Use> uses)
 	{
 		Map<String, Integer> most = new HashMap<>();
 		Set<String> spent = new HashSet<>();
@@ -1104,7 +1007,6 @@ final class Stock
 		{
 			if (u.vague)
 			{
-				all[0] = 1;
 				continue;
 			}
 			most.merge(u.what, u.quantity, Math::max);
@@ -1116,7 +1018,7 @@ final class Stock
 		// What is used up adds up; of the uses that leave it whole the largest counts, on top of that: it must still be there after the others.
 		long sum = 0;
 		int max = 0;
-		for (Map.Entry<String, Integer> e : most.entrySet())
+		for (var e : most.entrySet())
 		{
 			if (spent.contains(e.getKey()))
 			{
@@ -1135,56 +1037,19 @@ final class Stock
 		Route r = t.route;
 		int size = r.lines.size();
 		int[] ids = row.ids();
-		int need = 0;
-		boolean asked = false;
-		for (Needs.Row n : needs.rows)
-		{
-			if (n.ids.length > 0 && row.has(n.ids))
-			{
-				need = Math.max(need, n.quantity);
-				asked = true;
-			}
-		}
-		int[] all = {0};
-		if (!asked)
-		{
-			for (BankList.Row b : takes)
-			{
-				// Runes and charges of the teleports on the way: TeleportItems has counted them, and all that is carried stays.
-				all[0] |= b.amount > 0 && row.has(b.ids) ? 1 : 0;
-			}
-		}
-		List<Use> near = new ArrayList<>();
-		Set<String> whats = new LinkedHashSet<>();
-		for (Use u : ahead)
-		{
-			if (u.line <= end)
-			{
-				near.add(u);
-			}
-			if (!u.fetch)
-			{
-				whats.add(u.what);
-			}
-		}
-		List<Use> firm = new ArrayList<>();
-		for (Use u : near)
-		{
-			if (!u.loose && !u.fetch && !u.vague && !u.plan)
-			{
-				firm.add(u);
-			}
-		}
-		row.firm = Math.max(need, amount(firm, new int[1]));
-		need = Math.max(need, amount(near, all));
-		int[] ever = {0};
-		int total = Math.max(need, amount(ahead, ever));
-		if (all[0] != 0)
+		int need = needs.rows.stream().filter(n -> row.has(n.ids)).mapToInt(n -> n.quantity).max().orElse(0);
+		// Runes and charges of the teleports on the way: TeleportItems has counted them, and all that is carried stays.
+		boolean all = need == 0 && takes.stream().anyMatch(b -> b.amount > 0 && row.has(b.ids));
+		List<Use> near = ahead.stream().filter(u -> u.line <= end).collect(Collectors.toList());
+		row.firm = Math.max(need, amount(near.stream().filter(u -> !u.loose && !u.fetch && !u.plan).collect(Collectors.toList())));
+		need = Math.max(need, amount(near));
+		int total = Math.max(need, amount(ahead));
+		if (all || near.stream().anyMatch(u -> u.vague))
 		{
 			need = row.worn + row.pack;
 		}
 		row.need = need;
-		row.quests = whats.size();
+		row.quests = (int) ahead.stream().filter(u -> !u.fetch).map(u -> u.what).distinct().count();
 		for (int id : ids)
 		{
 			row.tool = row.tool != null ? row.tool : x.tool(id);
@@ -1192,23 +1057,18 @@ final class Stock
 		Use next = row.next;
 		if (next == null)
 		{
-			boolean named = false;
-			for (int id : ids)
-			{
-				named |= x.named(id);
-			}
-			row.kind = row.tool != null ? Kind.KEEP : named ? Kind.DONE : Kind.OWN;
+			row.kind = row.tool != null ? Kind.KEEP : IntStream.of(ids).anyMatch(x::named) ? Kind.DONE : Kind.OWN;
 		}
 		else
 		{
 			row.at = Math.max(from, x.at(t, next, from));
 			row.steps = open[Math.min(size, row.at + 1)] - open[Math.min(size, from + 1)];
-			row.stop = row.at < size ? r.file.stops.get(r.lines.get(row.at).stop).n : 0;
+			row.stop = row.at < size ? r.file.stops.get(r.line(row.at).stop).n : 0;
 			row.what = next.what + (next.spent ? ", used up" : "");
-			boolean here = row.at <= end && (row.at <= from || r.lines.get(row.at).stop == nowStop);
+			boolean here = row.at <= end && (row.at <= from || r.line(row.at).stop == nowStop);
 			boolean lasting = row.tool != null || next.tool || next.travel;
 			// A tool stays when several things ahead use it, or when its one next use is not far behind the next bank.
-			boolean notFar = row.at < size && r.lines.get(row.at).stop <= keepTo;
+			boolean notFar = row.at < size && r.line(row.at).stop <= keepTo;
 			row.kind = here ? Kind.NOW : row.at <= end || need > 0 ? Kind.SOON : lasting && (row.quests >= 2 || next.travel || notFar) ? Kind.KEEP : r.key(row.at, ids) ? Kind.KEEP : Kind.LATER;
 		}
 		row.where = row.pack > 0 ? Where.WITH : row.worn > 0 ? Where.WORN : row.notes > 0 ? Where.NOTES : row.bank > 0 ? Where.BANK : h.bank == null ? Where.UNSEEN : Where.MISSING;
@@ -1228,7 +1088,7 @@ final class Stock
 			case SOON:
 				// More than is needed: what takes a place of its own goes; of a stack only what the route never needs, since the rest frees no place.
 				// Several kinds under one name may be the pieces of one set ("Ghostly robes") and not a choice: then nothing of it goes.
-				int keep = row.stack ? (ever[0] != 0 ? Integer.MAX_VALUE : total) : row.members.size() > 1 ? Integer.MAX_VALUE : need;
+				int keep = row.stack ? (ahead.stream().anyMatch(u -> u.vague) ? Integer.MAX_VALUE : total) : row.members.size() > 1 ? Integer.MAX_VALUE : need;
 				row.put = Math.max(0, row.pack - Math.max(0, keep - row.worn));
 				break;
 			case OWN:
@@ -1258,92 +1118,46 @@ final class Stock
 	/** The rows of one kind that the player has with them; for now and soon also what is still in the bank or missing. */
 	List<Row> of(Kind kind)
 	{
-		List<Row> out = new ArrayList<>();
-		for (Row row : rows)
-		{
-			if (row.kind == kind && (row.with() || kind == Kind.NOW || kind == Kind.SOON))
-			{
-				out.add(row);
-			}
-		}
-		return out;
+		return rows.stream().filter(row -> row.kind == kind && (row.with() || kind == Kind.NOW || kind == Kind.SOON)).collect(Collectors.toList());
 	}
 
 	/** What lies in the bank and is needed after the next bank, the nearest use first. */
 	List<Row> banked()
 	{
-		List<Row> out = new ArrayList<>();
-		for (Row row : rows)
-		{
-			if (!row.with() && (row.kind == Kind.LATER || row.kind == Kind.KEEP) && row.next != null)
-			{
-				out.add(row);
-			}
-		}
-		out.sort((a, b) -> Integer.compare(a.steps, b.steps));
-		return out.size() > MOST_BANKED ? out.subList(0, MOST_BANKED) : out;
+		return rows.stream().filter(row -> !row.with() && (row.kind == Kind.LATER || row.kind == Kind.KEEP) && row.next != null)
+			.sorted(Comparator.comparingInt(row -> row.steps)).limit(MOST_BANKED).collect(Collectors.toList());
 	}
 
 	/** What is best put away at a bank now; what the route does not know comes last and only when asked for. */
 	List<Row> puts()
 	{
-		List<Row> out = new ArrayList<>();
-		for (Row row : rows)
-		{
-			if (row.puts() && !row.pale)
-			{
-				out.add(row);
-			}
-		}
 		// What frees most places first.
-		out.sort((a, b) -> Integer.compare(b.frees, a.frees));
-		return out;
+		return rows.stream().filter(row -> row.puts() && !row.pale).sorted((a, b) -> Integer.compare(b.frees, a.frees)).collect(Collectors.toList());
 	}
 
 	/** What to take out of the bank beyond the list of the bank step, the nearest use first. */
 	List<Row> takes()
 	{
-		List<Row> out = new ArrayList<>();
-		for (Row row : rows)
-		{
-			if (row.take > 0)
-			{
-				out.add(row);
-			}
-		}
-		return out;
+		return rows.stream().filter(row -> row.take > 0).collect(Collectors.toList());
 	}
 
 	/** "Take out as well: Bucket of milk (stop 33), 2 Plank (stop 34)", or null. */
 	String takeLine(int named)
 	{
 		List<Row> takes = takes();
-		if (takes.isEmpty())
-		{
-			return null;
-		}
-		List<String> names = new ArrayList<>();
-		for (Row row : takes.subList(0, Math.min(named, takes.size())))
-		{
-			names.add(row.takeLabel());
-		}
-		return "Take out as well: " + String.join(", ", names) + (takes.size() > names.size() ? " and " + (takes.size() - names.size()) + " more" : "");
+		return takes.isEmpty() ? null : "Take out as well: " + some(takes, named, Row::takeLabel);
+	}
+
+	private static String some(List<Row> rows, int named, Function<Row, String> label)
+	{
+		return rows.stream().limit(named).map(label).collect(Collectors.joining(", ")) + (rows.size() > named ? " and " + (rows.size() - named) + " more" : "");
 	}
 
 	/** "Put away 6: Logs, 30 Feather (keep 10), Rope and 3 more", or null. */
 	String putLine(int named)
 	{
 		List<Row> puts = puts();
-		if (puts.isEmpty())
-		{
-			return null;
-		}
-		List<String> names = new ArrayList<>();
-		for (Row row : puts.subList(0, Math.min(named, puts.size())))
-		{
-			names.add(row.putLabel());
-		}
-		return "Put away " + puts.size() + ": " + String.join(", ", names) + (puts.size() > names.size() ? " and " + (puts.size() - names.size()) + " more" : "");
+		return puts.isEmpty() ? null : "Put away " + puts.size() + ": " + some(puts, named, Row::putLabel);
 	}
 
 	/** Everything that shows, in one word: the side panel makes its list again only when this changes. */

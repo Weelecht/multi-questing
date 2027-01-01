@@ -1,9 +1,6 @@
 package com.osrsquestplanner;
 
-import java.util.LinkedHashSet;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 /**
  * Works out which step Quest Helper shows, from what the game shows and Quest Helper's own conditions (HelperSteps). The same rules as
@@ -32,7 +29,13 @@ final class Reckon
 		this.game = game;
 		this.strict = strict;
 		memo = new byte[q.conds.length];
-		java.util.Arrays.fill(memo, NOT_YET);
+		Arrays.fill(memo, NOT_YET);
+	}
+
+	private static Integer top(HelperSteps.Quest q, Integer number)
+	{
+		Integer top = number == null ? null : q.tops.get(String.valueOf(number));
+		return top == null ? q.tops.get("") : top;
 	}
 
 	/**
@@ -42,11 +45,7 @@ final class Reckon
 	 */
 	static Set<Integer> showing(HelperSteps.Quest q, Integer number, Facts game, boolean strict)
 	{
-		Integer top = number == null ? null : q.tops.get(String.valueOf(number));
-		if (top == null)
-		{
-			top = q.tops.get("");
-		}
+		Integer top = top(q, number);
 		if (top == null)
 		{
 			return null;
@@ -63,11 +62,7 @@ final class Reckon
 	 */
 	static Set<Integer> hanging(HelperSteps.Quest q, Integer number, Facts game)
 	{
-		Integer top = number == null ? null : q.tops.get(String.valueOf(number));
-		if (top == null)
-		{
-			top = q.tops.get("");
-		}
+		Integer top = top(q, number);
 		Set<Integer> out = new LinkedHashSet<>();
 		if (top != null)
 		{

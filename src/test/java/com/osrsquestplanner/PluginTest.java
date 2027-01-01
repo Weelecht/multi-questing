@@ -660,7 +660,7 @@ public class PluginTest
 		small.setPreferredSize(new Dimension(232, 0));
 		large.setPreferredSize(new Dimension(232, 0));
 		assertEquals(small.render(g), large.render(g));
-		String cut = HeaderRow.fit("865.12: Recipe for Disaster/Freeing the Mountain Dwarf and much more than fits", g.getFontMetrics(), 232);
+		String cut = ButtonRow.fit("865.12: Recipe for Disaster/Freeing the Mountain Dwarf and much more than fits", g.getFontMetrics(), 232);
 		assertTrue(cut, cut.startsWith("865.12: Recipe") && cut.endsWith("...") && g.getFontMetrics().stringWidth(cut) <= 232);
 	}
 

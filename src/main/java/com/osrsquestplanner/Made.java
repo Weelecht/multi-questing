@@ -1,17 +1,10 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.WeakHashMap;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.ToIntFunction;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 
 /**
  * What the player has made already. A step of a quest that makes something (Guide.Step.makes) is behind the player when the thing is
@@ -22,6 +15,7 @@ import java.util.function.ToIntFunction;
  * Only the making step itself is proven so, never another one: the thing may come from elsewhere. A step that makes several things is
  * behind the player only when all of them are there. No RuneLite in here.
  */
+@RequiredArgsConstructor
 final class Made
 {
 	/** For a look without a route: nothing is made. */
@@ -34,16 +28,11 @@ final class Made
 	private static final Map<Route, Set<String>> ONCE = new WeakHashMap<>();
 
 	/** One material that is used up, and the number of the step that used it. */
+	@RequiredArgsConstructor
 	private static final class Spent
 	{
 		final int step;
 		final Guide.Item item;
-
-		Spent(int step, Guide.Item item)
-		{
-			this.step = step;
-			this.item = item;
-		}
 	}
 
 	/** One quest as the game shows it now. */
@@ -93,15 +82,7 @@ final class Made
 
 	private Made(Route route, Map<String, Guide.Quest> byName, ToIntFunction<int[]> have)
 	{
-		this(route, byName, have, Collections.emptySet());
-	}
-
-	private Made(Route route, Map<String, Guide.Quest> byName, ToIntFunction<int[]> have, Set<String> once)
-	{
-		this.route = route;
-		this.byName = byName;
-		this.have = have;
-		this.once = once;
+		this(route, byName, have, Set.of());
 	}
 
 	/** One look at what the player has. It is asked for each list that is shown, so it only works out the quests it is asked about. */
@@ -132,7 +113,7 @@ final class Made
 		Map<String, Guide.Quest> out = new HashMap<>();
 		for (Line l : r.lines)
 		{
-			if (l.kind == Line.Kind.STEP && l.quest != null)
+			if (l.isStep() && l.quest != null)
 			{
 				out.putIfAbsent(l.title, l.quest);
 			}
@@ -161,14 +142,7 @@ final class Made
 
 	private Seen look(Guide.Quest q)
 	{
-		List<Guide.Step> makers = new ArrayList<>();
-		for (Guide.Step s : q.all())
-		{
-			if (s.makes != null && !s.makes.isEmpty())
-			{
-				makers.add(s);
-			}
-		}
+		List<Guide.Step> makers = q.all().stream().filter(s -> !s.makes.isEmpty()).collect(Collectors.toList());
 		if (makers.isEmpty())
 		{
 			return NOTHING;
@@ -254,7 +228,7 @@ final class Made
 	/** Whether this line is a step that makes something, and all that it makes is there. */
 	boolean proven(Line l)
 	{
-		return l != null && l.kind == Line.Kind.STEP && l.step != null && l.quest != null && seen(l.quest).proven.contains(l.step.n);
+		return l != null && l.isStep() && l.step != null && l.quest != null && seen(l.quest).proven.contains(l.step.n);
 	}
 
 	/**
@@ -263,7 +237,7 @@ final class Made
 	 */
 	boolean was(Line l)
 	{
-		return l != null && l.kind == Line.Kind.STEP && l.step != null && l.quest != null && (proven(l) || once.contains(l.quest.name + "#" + l.step.n));
+		return l != null && l.isStep() && l.step != null && l.quest != null && (proven(l) || once.contains(l.quest.name + "#" + l.step.n));
 	}
 
 	/**
@@ -272,7 +246,7 @@ final class Made
 	 */
 	boolean needless(Line l)
 	{
-		if (route == null || l == null || l.kind != Line.Kind.PICKUP || l.ids.length == 0 || l.quests.isEmpty())
+		if (route == null || l == null || !l.isPickup() || l.ids.length == 0 || l.quests.isEmpty())
 		{
 			return false;
 		}
@@ -288,7 +262,7 @@ final class Made
 		int asked = 0;
 		for (Line o : route.lines)
 		{
-			if (o.kind == Line.Kind.PICKUP && Needs.overlap(o.ids, l.ids) && !Collections.disjoint(o.quests, l.quests))
+			if (o.isPickup() && Needs.overlap(o.ids, l.ids) && !Collections.disjoint(o.quests, l.quests))
 			{
 				asked = Bag.plus(asked, Math.max(1, o.quantity));
 			}
@@ -331,10 +305,6 @@ final class Made
 		}
 		for (Guide.Step s : q.all())
 		{
-			if (s.makes == null)
-			{
-				continue;
-			}
 			for (Guide.Product m : s.makes)
 			{
 				if (m.ids.length == 0 || Needs.overlap(m.ids, ids))
@@ -374,10 +344,9 @@ final class Made
 	{
 		if (l == null || l.step == null)
 		{
-			return Collections.emptyList();
+			return List.of();
 		}
 		Guide.Step s = l.step;
-		List<Guide.Product> makes = s.makes == null ? Collections.emptyList() : s.makes;
 		Seen k = seen(l.quest);
 		if (have == null)
 		{
@@ -389,7 +358,7 @@ final class Made
 			int gone = k.spent(x.ids, s.n);
 			if (over)
 			{
-				for (Guide.Product m : makes)
+				for (Guide.Product m : s.makes)
 				{
 					for (Guide.Item f : m.from)
 					{
@@ -410,7 +379,7 @@ final class Made
 		}
 		if (!over && !k.proven.contains(s.n))
 		{
-			for (Guide.Product m : makes)
+			for (Guide.Product m : s.makes)
 			{
 				for (Guide.Item f : m.from)
 				{

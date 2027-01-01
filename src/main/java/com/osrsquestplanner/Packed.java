@@ -1,12 +1,9 @@
 package com.osrsquestplanner;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
+import java.util.zip.*;
 
 /** Makes the saved route a quarter of its size, so that it is no burden on RuneLite's settings. */
 class Packed

@@ -1,18 +1,13 @@
 package com.osrsquestplanner;
 
 import com.osrsquestplanner.connect.ShortestPathConnection;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.EnumMap;
-import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.coords.WorldPoint;
@@ -22,6 +17,8 @@ import net.runelite.api.coords.WorldPoint;
  * what this player can use, so it is asked. It searches as it does for the path on screen. All on the client thread.
  */
 @Slf4j
+@RequiredArgsConstructor(onConstructor_ = @Inject)
+@Accessors(fluent = true)
 class Trip
 {
 	/** This far off the path, Shortest Path works out a new one as well. */
@@ -52,8 +49,10 @@ class Trip
 	private final Costs costs;
 	private final Client client;
 	/** The free teleports that are left out here, with the number of the step they are better for. Replaced as a whole. */
+	@Getter
 	private volatile Map<Cooldown, String> saved = Collections.emptyMap();
 	/** The same for the walk they are for, by its key. */
+	@Getter
 	private Map<String, Set<Cooldown>> kept = Collections.emptyMap();
 	/** Those that were compared with the steps after this. */
 	private volatile Set<Cooldown> compared = Collections.emptySet();
@@ -64,9 +63,10 @@ class Trip
 	/** Whether the comparison for this place is over. */
 	private boolean ready;
 	/** Whether there is something to show. */
+	@Getter
 	private volatile boolean open;
 	private Spot here;
-	private List<Line> next = Collections.emptyList();
+	private List<Line> next = List.of();
 	private Function<Line, String> number = l -> "";
 	/** Minutes until each can be used again. Replaced as a whole. */
 	private volatile int[] waits = new int[Cooldown.values().length];
@@ -80,36 +80,24 @@ class Trip
 	/** The tick to ask at, or -1 when we have an answer. */
 	private int due = -1;
 	private int now;
-	private List<WorldPoint> path = Collections.emptyList();
-	private List<Ride> all = Collections.emptyList();
+	private List<WorldPoint> path = List.of();
+	private List<Ride> all = List.of();
 	/** What there is to click on the whole way, in order: doors, ladders, boats. For the marks in the world (Coming). */
-	private List<Passage> ways = Collections.emptyList();
+	private List<Passage> ways = List.of();
 	/** How far along the path the player is. */
 	private int at;
-	private volatile List<Ride> rides = Collections.emptyList();
-	private volatile List<Passage> passages = Collections.emptyList();
-	private volatile boolean noWay;
-	private volatile int squares;
-
-	@Inject
-	Trip(ShortestPathConnection shortestPath, Costs costs, Client client)
-	{
-		this.costs = costs;
-		this.client = client;
-		this.shortestPath = shortestPath;
-	}
-
 	/** What is still to come, in order. */
-	List<Ride> rides()
-	{
-		return rides;
-	}
-
+	@Getter
+	private volatile List<Ride> rides = List.of();
 	/** The doors, ladders and boats that are still to come on the way, in order. */
-	List<Passage> passages()
-	{
-		return passages;
-	}
+	@Getter
+	private volatile List<Passage> passages = List.of();
+	/** Whether Shortest Path does not get to the place at all. */
+	@Getter
+	private volatile boolean noWay;
+	/** How many squares are left. */
+	@Getter
+	private volatile int squares;
 
 	/** Whether Shortest Path has told the way to the present goal. Not yet, never without it, and not while its path is switched off. */
 	boolean told()
@@ -129,35 +117,17 @@ class Trip
 		return goal == null || ready || now - aimed >= HOLD || !shortestPath.there();
 	}
 
-	/** Whether the box can show this way. False at first, until it is sure. */
-	boolean open()
-	{
-		return open;
-	}
-
-	/** The free teleports that can be used now but are worth more later, with the number of that step. */
-	Map<Cooldown, String> saved()
-	{
-		return saved;
-	}
-
 	/** Whether this one is still being compared with the steps after this. */
 	boolean looking(Cooldown c)
 	{
 		return wait(c) == 0 && !compared.contains(c);
 	}
 
-	/** Which walk between later steps a free teleport is kept for. */
-	Map<String, Set<Cooldown>> kept()
-	{
-		return kept;
-	}
-
 	/** The free teleports that have to wait now, when the way is so long that they matter and does not use them. */
 	List<Cooldown> missed()
 	{
 		List<Ride> now = rides;
-		return now.isEmpty() && squares < LONG ? Collections.emptyList()
+		return now.isEmpty() && squares < LONG ? List.of()
 			: Arrays.stream(Cooldown.values()).filter(c -> wait(c) > 0 && now.stream().noneMatch(r -> r.cooldown == c)).collect(Collectors.toList());
 	}
 
@@ -165,12 +135,6 @@ class Trip
 	Spot end()
 	{
 		return Costs.last(path);
-	}
-
-	/** How many squares are left. */
-	int squares()
-	{
-		return squares;
 	}
 
 	/**
@@ -217,12 +181,6 @@ class Trip
 		return again;
 	}
 
-	/** Whether Shortest Path does not get to the place at all. */
-	boolean noWay()
-	{
-		return noWay;
-	}
-
 	void clear()
 	{
 		goal = null;
@@ -259,11 +217,11 @@ class Trip
 
 	private void empty()
 	{
-		path = Collections.emptyList();
-		all = Collections.emptyList();
-		rides = Collections.emptyList();
-		ways = Collections.emptyList();
-		passages = Collections.emptyList();
+		path = List.of();
+		all = List.of();
+		rides = List.of();
+		ways = List.of();
+		passages = List.of();
 		at = 0;
 		squares = 0;
 		used = -1;
@@ -332,7 +290,7 @@ class Trip
 			int time = cost + DOING;
 			for (Line l : next)
 			{
-				if (l.kind == Line.Kind.TRAIN || time >= c.minutes * 100)
+				if (l.isTraining() || time >= c.minutes * 100)
 				{
 					break;
 				}
@@ -411,7 +369,7 @@ class Trip
 		}
 		due = now + PATIENCE;
 		askedAt = now;
-		shortestPath.ask(WHO + ++asked, null, new WorldPoint(goal.x, goal.y, goal.plane), Cooldown.settings(saved.keySet()));
+		shortestPath.ask(WHO + ++asked, null, goal.world(), Cooldown.settings(saved.keySet()));
 	}
 
 	/** Take away what lies behind the player, and ask again when they went another way. */

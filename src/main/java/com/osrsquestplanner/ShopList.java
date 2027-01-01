@@ -1,12 +1,9 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import com.google.common.primitives.Ints;
+import java.util.*;
 import java.util.function.IntFunction;
+import lombok.RequiredArgsConstructor;
 
 /**
  * What to buy in the shop that is open: which of its items the route still wants, and how many more of each. It only counts; nothing is
@@ -36,35 +33,25 @@ class ShopList
 	}
 
 	/** One place in the shop's stock. */
+	@RequiredArgsConstructor
 	static class Slot
 	{
 		final int index;
 		/** The item itself, never its bank note or placeholder. */
 		final int item;
 		final int stock;
-
-		Slot(int index, int item, int stock)
-		{
-			this.index = index;
-			this.item = item;
-			this.stock = stock;
-		}
 	}
 
 	/** A pack that a shop sells: opened, it becomes so many loose items. */
+	@RequiredArgsConstructor
 	static class Pack
 	{
 		final int item;
 		final int holds;
-
-		Pack(int item, int holds)
-		{
-			this.item = item;
-			this.holds = holds;
-		}
 	}
 
 	/** One item that the route wants from a shop. */
+	@RequiredArgsConstructor
 	static class Want
 	{
 		final String name;
@@ -87,19 +74,6 @@ class ShopList
 		Want(String name, int[] ids, int now, int later, int stop, int price, String coin, boolean packed)
 		{
 			this(name, ids, now, later, stop, price, coin, packed, false);
-		}
-
-		Want(String name, int[] ids, int now, int later, int stop, int price, String coin, boolean packed, boolean here)
-		{
-			this.here = here;
-			this.name = name;
-			this.ids = ids;
-			this.now = now;
-			this.later = later;
-			this.stop = stop;
-			this.price = price;
-			this.coin = coin;
-			this.packed = packed;
 		}
 	}
 
@@ -135,36 +109,24 @@ class ShopList
 	}
 
 	/** A line of the list beside the shop window. */
+	@RequiredArgsConstructor
 	static class Row
 	{
 		final String left;
 		final String right;
 		final boolean later;
-
-		Row(String left, String right, boolean later)
-		{
-			this.left = left;
-			this.right = right;
-			this.later = later;
-		}
 	}
 
 	/** Everything to show for one shop window. */
+	@RequiredArgsConstructor
 	static class Plan
 	{
-		static final Plan NOTHING = new Plan(Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
+		static final Plan NOTHING = new Plan(List.of(), List.of(), List.of());
 
 		final List<Mark> marks;
 		final List<Row> rows;
 		/** Whole sentences: too little stock, too few coins, a pack. */
 		final List<String> notes;
-
-		Plan(List<Mark> marks, List<Row> rows, List<String> notes)
-		{
-			this.marks = Collections.unmodifiableList(marks);
-			this.rows = Collections.unmodifiableList(rows);
-			this.notes = Collections.unmodifiableList(notes);
-		}
 
 		boolean isEmpty()
 		{
@@ -185,6 +147,7 @@ class ShopList
 		}
 	}
 
+	@RequiredArgsConstructor
 	private static class Sum
 	{
 		private final Line line;
@@ -195,12 +158,6 @@ class ShopList
 		/** For an older route, which only says how many to get. */
 		private int getNow;
 		private int stop;
-
-		private Sum(Line line, RouteFile.Pickup pickup)
-		{
-			this.line = line;
-			this.pickup = pickup;
-		}
 	}
 
 	/**
@@ -214,7 +171,7 @@ class ShopList
 		Line current = t.current();
 		if (current == null)
 		{
-			return Collections.emptyList();
+			return List.of();
 		}
 		Route r = t.route;
 		Map<String, Sum> sums = new LinkedHashMap<>();
@@ -225,12 +182,12 @@ class ShopList
 			boolean later = s > current.stop;
 			for (int i = r.firstLine(s); i < r.endLine(s); i++)
 			{
-				Line l = r.lines.get(i);
-				if (l.kind != Line.Kind.PICKUP)
+				Line l = r.line(i);
+				if (!l.isPickup())
 				{
 					continue;
 				}
-				RouteFile.Pickup p = t.tick(i) == Tracker.Tick.OPEN && l.ids.length > 0 ? l.pickup : null;
+				RouteFile.Pickup p = t.isOpen(i) && l.ids.length > 0 ? l.pickup : null;
 				// An older route does not say how many to own, so buying ahead cannot be counted.
 				// What Quest Helper gets in the quest itself is not bought first.
 				if (p == null || made.needless(l) || t.inQuest(i) || !SHOP.equals(p.how) || (later && (l.stock <= 0 || !here(p, here, shop))))
@@ -265,7 +222,7 @@ class ShopList
 			// A pack that is not opened yet is as good as what is in it.
 			int inPacks = 0;
 			int inPacksWithYou = 0;
-			for (Map.Entry<Integer, Pack> e : packs.entrySet())
+			for (var e : packs.entrySet())
 			{
 				if (has(ids, e.getValue().item))
 				{
@@ -410,13 +367,6 @@ class ShopList
 
 	private static boolean has(int[] ids, int id)
 	{
-		for (int i : ids)
-		{
-			if (i == id)
-			{
-				return true;
-			}
-		}
-		return false;
+		return Ints.contains(ids, id);
 	}
 }

@@ -1,33 +1,20 @@
 package com.osrsquestplanner;
 
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.FontMetrics;
-import java.awt.Graphics2D;
+import static com.osrsquestplanner.Colours.*;
+
+import java.awt.*;
 import java.awt.Point;
-import java.awt.Rectangle;
-import java.awt.Shape;
-import java.awt.Stroke;
-import java.util.ArrayList;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
 import javax.inject.Inject;
-import net.runelite.api.Client;
-import net.runelite.api.ItemComposition;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InterfaceID;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetItem;
+import net.runelite.api.widgets.*;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.FontManager;
-import net.runelite.client.ui.overlay.Overlay;
-import net.runelite.client.ui.overlay.OverlayLayer;
-import net.runelite.client.ui.overlay.OverlayPosition;
-import net.runelite.client.ui.overlay.WidgetItemOverlay;
-import net.runelite.client.ui.overlay.components.LineComponent;
-import net.runelite.client.ui.overlay.components.PanelComponent;
-import net.runelite.client.ui.overlay.components.TitleComponent;
-import net.runelite.client.util.Text;
+import net.runelite.client.ui.overlay.*;
+import net.runelite.client.ui.overlay.components.*;
+import net.runelite.client.util.*;
 
 /**
  * In a shop: a frame around each item that the route wants bought, with how many more, and a short list beside the window. It only draws.
@@ -70,8 +57,7 @@ class ShopOverlay extends WidgetItemOverlay
 	/** What to mark in the shop that is open now. Nothing when no shop is open. On the client thread. */
 	ShopList.Plan plan()
 	{
-		Widget stock = client.getWidget(InterfaceID.Shopmain.ITEMS);
-		boolean open = stock != null && !stock.isHidden();
+		boolean open = Windows.open(client, InterfaceID.Shopmain.ITEMS) != null;
 		int tick = client.getTickCount();
 		// What the player has and what the shop has change with the game tick, not between two pictures.
 		if (planAt != tick || planOpen != open)
@@ -88,9 +74,9 @@ class ShopOverlay extends WidgetItemOverlay
 	{
 		Shown shown = plugin.shown();
 		Tracker tracker = plugin.tracker();
-		Widget stock = client.getWidget(InterfaceID.Shopmain.ITEMS);
+		Widget stock = Windows.open(client, InterfaceID.Shopmain.ITEMS);
 		// Nothing while the player does something else than the route, like all our marks.
-		if (!config.shop() || shown == null || shown.lead.paused || tracker == null || stock == null || stock.isHidden())
+		if (!config.shop() || shown == null || shown.lead.paused || tracker == null || stock == null)
 		{
 			return ShopList.Plan.NOTHING;
 		}
@@ -175,7 +161,7 @@ class ShopOverlay extends WidgetItemOverlay
 		{
 			g.clip(list);
 		}
-		g.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), TINT));
+		g.setColor(ColorUtil.colorWithAlpha(c, TINT));
 		g.fillRect(r.x, r.y, r.width, r.height);
 		g.setColor(c);
 		g.setStroke(m.later ? DASHED : SOLID);
@@ -191,7 +177,7 @@ class ShopOverlay extends WidgetItemOverlay
 			x = Math.max(list.x + 1, Math.min(x, list.x + list.width - width - 1));
 			y = y + f.getDescent() > list.y + list.height ? r.y + r.height - 2 : y;
 		}
-		g.setColor(new Color(0, 0, 0, 170));
+		g.setColor(GROUND);
 		g.fillRect(x - 1, y - f.getAscent(), width + 2, f.getAscent() + f.getDescent());
 		g.setColor(c);
 		g.drawString(m.label, x, y);
@@ -234,8 +220,8 @@ class ShopOverlay extends WidgetItemOverlay
 		public Dimension render(Graphics2D g)
 		{
 			ShopList.Plan p = plan();
-			Widget window = client.getWidget(InterfaceID.Shopmain.FRAME);
-			if (p.isEmpty() || window == null || window.isHidden())
+			Widget window = Windows.open(client, InterfaceID.Shopmain.FRAME);
+			if (p.isEmpty() || window == null)
 			{
 				return null;
 			}
@@ -244,11 +230,12 @@ class ShopOverlay extends WidgetItemOverlay
 			panel.getChildren().add(TitleComponent.builder().text("To buy here").color(config.exactColour()).build());
 			for (ShopList.Row r : p.rows)
 			{
-				panel.getChildren().add(LineComponent.builder().left(r.left).right(r.right).leftColor(r.later ? DIM : Color.WHITE).rightColor(r.later ? DIM : Color.WHITE).build());
+				Color c = r.later ? DIM : Color.WHITE;
+				Row.add(panel, r.left, c, r.right, c);
 			}
 			for (String s : p.notes)
 			{
-				panel.getChildren().add(LineComponent.builder().left(s).leftColor(config.aboutColour()).build());
+				Row.add(panel, s, config.aboutColour());
 			}
 			// Its size is known after it is drawn, so its place comes from the time before.
 			panel.setPreferredLocation(place(window.getBounds(), size, client.getCanvasWidth(), client.getCanvasHeight()));

@@ -1,12 +1,10 @@
 package com.osrsquestplanner;
 
-import java.util.Collections;
-import java.util.List;
-import javax.inject.Inject;
-import javax.inject.Singleton;
-import net.runelite.api.Client;
-import net.runelite.api.NPC;
-import net.runelite.api.TileObject;
+import java.util.*;
+import javax.inject.*;
+import lombok.Getter;
+import lombok.experimental.Accessors;
+import net.runelite.api.*;
 import net.runelite.api.coords.LocalPoint;
 
 /**
@@ -14,15 +12,22 @@ import net.runelite.api.coords.LocalPoint;
  * on the client thread; StartOverlay draws it in blue, and SceneOverlay leaves those to it.
  */
 @Singleton // the plugin looks, and the overlays draw what it found
+@Accessors(fluent = true)
 class Starts
 {
 	/** A finder of its own, so that the marks of the present step stay as they are. It hears of no items on the ground: a quest does not start with one. */
 	private final Scene finder;
+	/** "Start: Rune Mysteries", or null while no quest of the plan is about to start here. */
+	@Getter
 	private volatile String word;
+	@Getter
 	private volatile List<NPC> people = Collections.emptyList();
+	@Getter
 	private volatile List<TileObject> objects = Collections.emptyList();
-	private volatile List<LocalPoint> places = Collections.emptyList();
+	private volatile List<LocalPoint> places = List.of();
 	private volatile boolean exact;
+	/** Quest Helper's outline is this thick and lies inside ours; -1 when it draws none there. */
+	@Getter
 	private volatile int theirs = -1;
 	private volatile boolean present;
 
@@ -46,7 +51,7 @@ class Starts
 		}
 		// Where our own step names nobody, the person or object of Quest Helper's first step for the quest.
 		Line shown = QuestStart.shown(line);
-		finder.look(shown, Collections.emptyList());
+		finder.look(shown, List.of());
 		people = finder.people();
 		objects = finder.objects();
 		places = finder.places();
@@ -61,36 +66,14 @@ class Starts
 		word = null;
 		people = Collections.emptyList();
 		objects = Collections.emptyList();
-		places = Collections.emptyList();
+		places = List.of();
 		finder.clear();
-	}
-
-	/** "Start: Rune Mysteries", or null while no quest of the plan is about to start here. */
-	String word()
-	{
-		return word;
-	}
-
-	List<NPC> people()
-	{
-		return people;
-	}
-
-	List<TileObject> objects()
-	{
-		return objects;
 	}
 
 	/** The tile where it starts, when that is known exactly; else none. */
 	List<LocalPoint> places()
 	{
-		return exact ? places : Collections.emptyList();
-	}
-
-	/** Quest Helper's outline is this thick and lies inside ours; -1 when it draws none there. */
-	int theirs()
-	{
-		return theirs;
+		return exact ? places : List.of();
 	}
 
 	/** The start is the step that our own marks are for right now. */

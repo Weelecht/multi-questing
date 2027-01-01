@@ -1,12 +1,8 @@
 package com.osrsquestplanner.connect;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Queue;
+import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import javax.inject.*;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
@@ -44,21 +40,11 @@ public class QuestHelperConnection extends Connection
 		this.settings = settings;
 	}
 
-	public void show(String quest)
-	{
-		show(quest, false);
-	}
-
 	/**
 	 * page: bring up Quest Helper's own page of the quest in the side bar as well. That is our own word in the message, which only the
 	 * bridge in our developer client knows: Quest Helper's pull request has no such thing, and whoever does not know it lets it pass.
+	 * path: Quest Helper draws its own path to the step again, if the player set it to draw one. Also our own word, for the bridge alone.
 	 */
-	public void show(String quest, boolean page)
-	{
-		show(quest, page, false);
-	}
-
-	/** path: Quest Helper draws its own path to the step again, if the player set it to draw one. Also our own word, for the bridge alone. */
 	public void show(String quest, boolean page, boolean path)
 	{
 		Map<String, Object> data = new HashMap<>();
@@ -134,7 +120,7 @@ public class QuestHelperConnection extends Connection
 	 * in the game is built differently from that list. names: what Quest Helper calls the quest; walk: how many steps our list has and the
 	 * mark of their order.
 	 */
-	public int place(java.util.List<String> names, int[] walk)
+	public int place(List<String> names, int[] walk)
 	{
 		int[] p = place;
 		String of = placeOf;

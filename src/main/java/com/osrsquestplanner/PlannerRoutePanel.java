@@ -1,56 +1,22 @@
 package com.osrsquestplanner;
 
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Component;
-import java.awt.Container;
-import java.awt.Cursor;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.GridLayout;
-import java.awt.Insets;
-import java.awt.Point;
-import java.awt.Rectangle;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.io.IOException;
-import java.io.InputStream;
+import static com.osrsquestplanner.Colours.*;
+import static com.osrsquestplanner.Parts.*;
+
+import java.awt.*;
+import java.awt.event.*;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.*;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.ButtonGroup;
-import javax.swing.JButton;
-import javax.swing.JComponent;
-import javax.swing.JLabel;
-import javax.swing.JMenuItem;
-import javax.swing.JPanel;
-import javax.swing.JPopupMenu;
-import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
-import javax.swing.JTextField;
-import javax.swing.JToggleButton;
-import javax.swing.JViewport;
-import javax.swing.ScrollPaneConstants;
-import javax.swing.Scrollable;
+import javax.swing.*;
 import javax.swing.Timer;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
-import javax.swing.text.View;
+import javax.swing.border.EmptyBorder;
+import javax.swing.event.*;
 import net.runelite.api.Constants;
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
-import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.ui.*;
 
 /**
  * The side panel. On top a short part that stays in sight: the buttons and in a few words what to do now. Below it the one part that scrolls:
@@ -74,10 +40,6 @@ class PlannerRoutePanel extends PluginPanel
 	private static final int LONGEST = 2000;
 	/** How much of the list stays in sight above the current step, in pixels. */
 	private static final int ABOVE = 24;
-	private static final Color GOOD = new Color(110, 220, 120);
-	private static final Color WARN = new Color(255, 190, 90);
-	private static final Color BAD = new Color(255, 110, 100);
-	private static final Color HEADING = new Color(230, 200, 120);
 	private static final Color QUIET = ColorScheme.LIGHT_GRAY_COLOR;
 	/** What this plugin is for, where a new player reads it first. */
 	static final String WITH_HELPER = "This plugin works together with Quest Helper. Quest Helper guides you through each quest. This plugin tells you which quest to open, how far to do it before you switch, what to bring and where to go next.";
@@ -92,16 +54,16 @@ class PlannerRoutePanel extends PluginPanel
 	private final PlannerRoutePlugin.Actions actions;
 	private final JTextArea message = text("", WARN, FIXED);
 	/** The part of the current step that stays in sight: its number and quest, and in a few words what to do. */
-	private final JLabel title = label("", HEADING);
+	private final JLabel title = label("", HEADING, FIXED);
 	/** Where the current step is and with whom: as in the box, in its colour. */
-	private final JLabel where = label("", new Color(0, 255, 255));
+	private final JLabel where = label("", new Color(0, 255, 255), FIXED);
 	private final JTextArea brief = text("", Color.WHITE, FIXED);
 	/** Everything else about the current step, and its items. Both are in the list, under the line of that step. */
 	private final JTextArea now = text("", Color.WHITE, INNER - 12);
 	private final JPanel items = column();
 	private final JTextArea bank = text("", QUIET, FIXED);
-	private final JLabel progress = label("", QUIET);
-	private final JPanel controls = new JPanel(new GridLayout(1, 4, 3, 0));
+	private final JLabel progress = label("", QUIET, FIXED);
+	private final JPanel controls = panel(new GridLayout(1, 4, 3, 0));
 	private final JButton undo;
 	private final JButton next;
 	/** Quest Helper goes to the quest of the route. */
@@ -128,7 +90,7 @@ class PlannerRoutePanel extends PluginPanel
 
 	private Tab tab = Tab.STOPS;
 	private final ItemsTab itemsTab = new ItemsTab();
-	private com.osrsquestplanner.View view;
+	private View view;
 	private final List<StopRow> rows = new ArrayList<>();
 	/** Stops the player opened or closed by hand; the current stop is open unless closed. */
 	private final Set<Integer> open = new HashSet<>();
@@ -148,25 +110,21 @@ class PlannerRoutePanel extends PluginPanel
 		setBackground(ColorScheme.DARK_GRAY_COLOR);
 
 		// The part that stays in sight. Each thing in it is one line, or a few at most: its height does not depend on the route.
-		top.setBorder(BorderFactory.createEmptyBorder(6, 6, 4, 6));
-		JLabel name = label("Multi questing", Color.WHITE);
+		top.setBorder(new EmptyBorder(6, 6, 4, 6));
+		JLabel name = label("Multi questing", Color.WHITE, FIXED);
 		name.setFont(FontManager.getRunescapeBoldFont());
 		progress.setHorizontalAlignment(JLabel.RIGHT);
 		progress.setToolTipText("Done or skipped, of everything in the route");
-		JPanel first = new JPanel(new BorderLayout(6, 0));
-		first.setOpaque(false);
-		first.setAlignmentX(LEFT_ALIGNMENT);
+		JPanel first = panel(new BorderLayout(6, 0));
 		first.add(name, BorderLayout.WEST);
 		first.add(progress, BorderLayout.CENTER);
-		first.setMaximumSize(new Dimension(Integer.MAX_VALUE, name.getPreferredSize().height));
+		high(first, name.getPreferredSize().height);
 		top.add(first);
 		top.add(gap(4));
 		top.add(row(small(button("Load route", "Takes the route from your clipboard. Copy it in the quest planner first", actions::load)),
 			small(button("Copy my account", "Quests, skills, diaries and items of this character, as text for the quest planner. It only goes to your clipboard", actions::copyAccount))));
 		top.add(bank);
 		top.add(gap(3));
-		controls.setOpaque(false);
-		controls.setAlignmentX(LEFT_ALIGNMENT);
 		controls.add(button("Back", "Look at the step before this one", actions::back));
 		controls.add(button("Skip", "Leave this step and go on; it stays marked as skipped. While Quest Helper guides: this whole part of the quest", actions::skip));
 		undo = button("Undo", "Take back the last change, also one the plugin made by itself", actions::undo);
@@ -182,7 +140,7 @@ class PlannerRoutePanel extends PluginPanel
 		{
 			small((JButton) c);
 		}
-		controls.setMaximumSize(new Dimension(Integer.MAX_VALUE, HIGH));
+		high(controls, HIGH);
 		toQuest = new JButton(StepOverlay.STUCK)
 		{
 			@Override
@@ -209,12 +167,10 @@ class PlannerRoutePanel extends PluginPanel
 		toQuest.setPreferredSize(new Dimension(70, HIGH));
 		toQuestFace = toQuest.getBackground();
 		// The buttons before the words, so that they stay in place whatever the words are. Switch is left of Done, as it is left of the arrows in the box.
-		JPanel main = new JPanel(new BorderLayout(4, 0));
-		main.setOpaque(false);
-		main.setAlignmentX(LEFT_ALIGNMENT);
+		JPanel main = panel(new BorderLayout(4, 0));
 		main.add(toQuest, BorderLayout.WEST);
 		main.add(next, BorderLayout.CENTER);
-		main.setMaximumSize(new Dimension(Integer.MAX_VALUE, HIGH));
+		high(main, HIGH);
 		top.add(main);
 		top.add(gap(3));
 		top.add(controls);
@@ -223,30 +179,28 @@ class PlannerRoutePanel extends PluginPanel
 		top.add(title);
 		top.add(where);
 		top.add(brief);
-		message.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
+		message.setBorder(new EmptyBorder(4, 0, 0, 0));
 		click(message, "Click to put this message away", e -> say(null));
 		top.add(message);
 		top.add(gap(6));
-		now.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
+		now.setBorder(new EmptyBorder(0, 0, 4, 0));
 		items.setOpaque(true);
 		items.setBackground(ColorScheme.DARK_GRAY_COLOR);
-		items.setBorder(BorderFactory.createEmptyBorder(5, 6, 5, 6));
+		items.setBorder(new EmptyBorder(5, 6, 5, 6));
 
-		JPanel tabs = new JPanel(new GridLayout(1, 4, 2, 0));
-		tabs.setOpaque(false);
-		tabs.setAlignmentX(LEFT_ALIGNMENT);
+		JPanel tabs = panel(new GridLayout(1, 4, 2, 0));
 		ButtonGroup group = new ButtonGroup();
 		stopsTab = tab("Stops", Tab.STOPS, group);
 		tabs.add(stopsTab);
 		tabs.add(tab("Quests", Tab.QUESTS, group));
 		tabs.add(tab("Items", Tab.ITEMS, group));
 		tabs.add(tab("About", Tab.ABOUT, group));
-		tabs.setMaximumSize(new Dimension(Integer.MAX_VALUE, tabs.getPreferredSize().height));
+		high(tabs, tabs.getPreferredSize().height);
 		top.add(tabs);
 		top.add(gap(4));
 		search.setToolTipText("Search for a place, quest, item or a word in a step");
 		search.setAlignmentX(LEFT_ALIGNMENT);
-		search.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+		high(search, 26);
 		search.setPreferredSize(new Dimension(INNER, 26));
 		search.getDocument().addDocumentListener(new DocumentListener()
 		{
@@ -272,7 +226,7 @@ class PlannerRoutePanel extends PluginPanel
 		add(top, BorderLayout.NORTH);
 
 		// The one part that scrolls, up and down only.
-		content.setBorder(BorderFactory.createEmptyBorder(0, 6, 6, 6));
+		content.setBorder(new EmptyBorder(0, 6, 6, 6));
 		holder.setBackground(ColorScheme.DARK_GRAY_COLOR);
 		holder.add(content, BorderLayout.NORTH);
 		scroll = new JScrollPane(holder, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -294,7 +248,7 @@ class PlannerRoutePanel extends PluginPanel
 		});
 		add(scroll, BorderLayout.CENTER);
 		bank(null);
-		show((com.osrsquestplanner.View) null);
+		show((View) null);
 	}
 
 	/**
@@ -315,12 +269,17 @@ class PlannerRoutePanel extends PluginPanel
 		return new Dimension(d.width, Math.min(d.height, LOWEST));
 	}
 
+	private void redraw()
+	{
+		revalidate();
+		repaint();
+	}
+
 	/** When the bank was last seen, or null: without it the account can be copied, but not what is in the bank. */
 	void bank(LocalDateTime at)
 	{
 		bank.setText(at == null ? "Open your bank once to include it." : "Bank seen " + (at.toLocalDate().equals(LocalDate.now()) ? "at " : "on " + at.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) + " at ") + at.format(DateTimeFormatter.ofPattern("HH:mm")) + ".");
-		revalidate();
-		repaint();
+		redraw();
 	}
 
 	/** A message for the player, or null for none. It can hold words from the clipboard: it is plain text, cut after a few lines. */
@@ -329,8 +288,7 @@ class PlannerRoutePanel extends PluginPanel
 		boolean some = words != null && !words.isEmpty();
 		fit(message, some ? words : "", MESSAGE);
 		message.setVisible(some);
-		revalidate();
-		repaint();
+		redraw();
 	}
 
 	/** Puts the words in, cut where they would take more than this many lines: then they end in three dots. */
@@ -362,7 +320,7 @@ class PlannerRoutePanel extends PluginPanel
 		area.setText(all.substring(0, space > low - 20 ? space : low).trim() + "...");
 	}
 
-	void show(com.osrsquestplanner.View v)
+	void show(View v)
 	{
 		boolean other = v == null || view == null || v.route != view.route;
 		view = v;
@@ -370,16 +328,16 @@ class PlannerRoutePanel extends PluginPanel
 		controls.setVisible(v != null);
 		next.setVisible(v != null);
 		Shown.Switch to = s == null ? Shown.Switch.NONE : s.toSwitch;
+		boolean paused = s != null && s.lead.paused;
 		toQuest.setVisible(v != null);
 		toQuest.setText(to.label());
-		toQuest.setEnabled(s == null || !s.lead.paused);
+		toQuest.setEnabled(!paused);
 		flash = to.flash;
 		pulse();
 		progress.setVisible(v != null);
 		title.setVisible(s != null);
 		brief.setVisible(v != null);
 		items(v);
-		boolean paused = s != null && s.lead.paused;
 		pause.setVisible(s != null);
 		pause.setText(paused ? GO_ON : PAUSE);
 		pause.setToolTipText(paused ? GO_ON_TIP : PAUSE_TIP);
@@ -416,8 +374,7 @@ class PlannerRoutePanel extends PluginPanel
 		{
 			build();
 		}
-		revalidate();
-		repaint();
+		redraw();
 	}
 
 	/** How the Items part gets the pictures of the items: RuneLite's own. */
@@ -427,7 +384,7 @@ class PlannerRoutePanel extends PluginPanel
 	}
 
 	/** The items of the current step on a ground of their own: what on the left, whether you have it on the right. */
-	private void items(com.osrsquestplanner.View v)
+	private void items(View v)
 	{
 		items.removeAll();
 		Shown s = v == null ? null : v.shown;
@@ -436,22 +393,20 @@ class PlannerRoutePanel extends PluginPanel
 		{
 			return;
 		}
-		JLabel heading = label(s.itemsHeading(), HEADING);
+		JLabel heading = label(s.itemsHeading(), HEADING, FIXED);
 		heading.setFont(FontManager.getRunescapeBoldFont());
 		items.add(heading);
 		for (Shown.Need n : s.needs)
 		{
 			Bag.Have look = n.look();
 			Color colour = look == Bag.Have.CARRIED ? GOOD : look == Bag.Have.BANK || look == Bag.Have.NOTED ? WARN : look == Bag.Have.MISSING ? BAD : QUIET;
-			JLabel state = label(n.brief(v.bankSeen), colour);
+			JLabel state = label(n.brief(v.bankSeen), colour, FIXED);
 			state.setVerticalAlignment(JLabel.TOP);
-			JPanel row = new JPanel(new BorderLayout(6, 0));
-			row.setOpaque(false);
-			row.setAlignmentX(LEFT_ALIGNMENT);
-			row.setBorder(BorderFactory.createEmptyBorder(3, 0, 0, 0));
+			JPanel row = panel(new BorderLayout(6, 0));
+			row.setBorder(new EmptyBorder(3, 0, 0, 0));
 			row.add(text(n.label(), Color.WHITE, Math.max(60, INNER - 30 - state.getPreferredSize().width)), BorderLayout.CENTER);
 			row.add(state, BorderLayout.EAST);
-			row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+			high(row, row.getPreferredSize().height);
 			items.add(row);
 			if (n.more(v.bankSeen) != null)
 			{
@@ -464,11 +419,11 @@ class PlannerRoutePanel extends PluginPanel
 				items.add(text(n.note, QUIET, INNER - 30));
 			}
 		}
-		items.setMaximumSize(new Dimension(Integer.MAX_VALUE, items.getPreferredSize().height));
+		high(items, items.getPreferredSize().height);
 	}
 
 	/** Everything about the current step except its items, in full. */
-	private static String current(com.osrsquestplanner.View v)
+	private static String current(View v)
 	{
 		Shown s = v.shown;
 		if (s == null)
@@ -477,7 +432,8 @@ class PlannerRoutePanel extends PluginPanel
 			return "You are at the end of the route." + (left > 0 ? " " + left + " earlier steps are not ticked." : "");
 		}
 		StringBuilder b = new StringBuilder(s.stop).append("\n\n").append(s.title).append("\n");
-		if (s.until != null)
+		boolean part = s.until != null;
+		if (part)
 		{
 			b.append(s.now == null ? "" : Shown.NOW + s.now + "\n\n");
 			b.append(s.lead.paused ? Shown.PAUSED + " This part goes on until you have done this:\n"
@@ -488,40 +444,26 @@ class PlannerRoutePanel extends PluginPanel
 		}
 		else
 		{
-			b.append(s.words()).append(s.helperLine() == null ? "" : "\n" + s.helperLine() + ".").append(s.goal.note == null ? "" : "\n\n" + s.goal.note)
-				.append(s.hint() == null ? "" : "\n\n" + s.hint()).append(s.hunt == null || s.hunt.warn == null ? "" : "\n\n" + s.hunt.warn).append(s.hunt == null || s.hunt.note == null ? "" : "\n\n" + s.hunt.note);
+			b.append(s.words()).append(s.helperLine() == null ? "" : "\n" + s.helperLine() + ".").append(after("\n\n", s.goal.note)).append(after("\n\n", s.hint()));
+			b.append(s.hunt == null ? "" : after("\n\n", s.hunt.warn) + after("\n\n", s.hunt.note));
 		}
-		for (Needs.Say say : s.ahead.says(s.atBank, true))
+		s.ahead.says(s.atBank, true).forEach(say -> b.append("\n\n").append(say.text));
+		b.append(after("\n\n", s.lead.fallback));
+		Guide.Step step = part ? null : s.line.step;
+		if (step != null)
 		{
-			b.append("\n\n").append(say.text);
-		}
-		if (s.lead.fallback != null)
-		{
-			b.append("\n\n").append(s.lead.fallback);
-		}
-		if (s.line.step != null)
-		{
-			if (s.until == null)
+			step.notes.forEach(n -> b.append("\n- ").append(n));
+			b.append(step.optional ? "\nThis step is optional." : "");
+			if (step.need != null && s.line.quest != null && step.need < s.line.quest.needs.size())
 			{
-				s.line.step.notes.forEach(n -> b.append("\n- ").append(n));
+				b.append("\n\nFor this part of the quest: ").append(s.line.quest.needs.get(step.need));
 			}
-			if (s.line.step.optional && s.until == null)
-			{
-				b.append("\nThis step is optional.");
-			}
-			if (s.until == null && s.line.step.need != null && s.line.quest != null && s.line.step.need < s.line.quest.needs.size())
-			{
-				b.append("\n\nFor this part of the quest: ").append(s.line.quest.needs.get(s.line.step.need));
-			}
+			b.append(step.fight ? "\n\nThis step is a fight. The plugin marks nothing during it." : "");
 		}
-		if (s.line.fight() && s.until == null)
+		if (!s.foes.isEmpty())
 		{
-			b.append("\n\nThis step is a fight. The plugin marks nothing during it.");
-		}
-		if (!s.allFoes.isEmpty())
-		{
-			b.append(s.until == null ? "\n\nMonsters:" : "\n\nMonsters in this part:");
-			s.allFoes.forEach(f -> b.append("\n- ").append(foe(f)));
+			b.append(part ? "\n\nMonsters in this part:" : "\n\nMonsters:");
+			s.foes.forEach(f -> b.append("\n- ").append(foe(f)));
 		}
 		if (s.line.quest != null && !s.line.quest.foes.isEmpty())
 		{
@@ -532,24 +474,19 @@ class PlannerRoutePanel extends PluginPanel
 		{
 			b.append("\n\nDanger of this quest: ").append(s.danger).append(" of 5, our own rating.");
 		}
-		if (s.check != null)
+		b.append(after("\nCheck first: ", s.check)).append(s.staff == null ? "" : "\n\n" + s.staff.text);
+		if (!part)
 		{
-			b.append("\nCheck first: ").append(s.check);
-		}
-		if (s.staff != null)
-		{
-			b.append("\n\n").append(s.staff.text);
-		}
-		if (s.about != null && s.until == null)
-		{
-			b.append("\n\n").append(s.about);
-		}
-		if (!s.answers.isEmpty() && s.until == null)
-		{
-			b.append("\n\nAnswers:");
+			b.append(after("\n\n", s.about)).append(s.answers.isEmpty() ? "" : "\n\nAnswers:");
 			s.answers.forEach(a -> b.append("\n").append(a));
 		}
 		return b.toString();
+	}
+
+	/** Words with something before them, or nothing for null. */
+	private static String after(String before, String words)
+	{
+		return words == null ? "" : before + words;
 	}
 
 	private static String foe(Guide.Foe f)
@@ -558,7 +495,7 @@ class PlannerRoutePanel extends PluginPanel
 	}
 
 	/** The same without what the list says on the lines above it: the stop, the quest and the step's own words. */
-	private static String more(com.osrsquestplanner.View v)
+	private static String more(View v)
 	{
 		Shown s = v.shown;
 		String all = current(v);
@@ -575,8 +512,7 @@ class PlannerRoutePanel extends PluginPanel
 		{
 			toTop();
 		}
-		revalidate();
-		repaint();
+		redraw();
 	}
 
 	private void build()
@@ -608,8 +544,7 @@ class PlannerRoutePanel extends PluginPanel
 			itemsTab.fill(content, view.shown == null ? null : view.shown.stock, words(), () ->
 			{
 				build();
-				revalidate();
-				repaint();
+				redraw();
 			});
 			return;
 		}
@@ -811,8 +746,7 @@ class PlannerRoutePanel extends PluginPanel
 				toTop();
 			}
 		}
-		revalidate();
-		repaint();
+		redraw();
 	}
 
 	private void quests()
@@ -828,9 +762,9 @@ class PlannerRoutePanel extends PluginPanel
 			JPanel row = column();
 			row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 			row.setOpaque(true);
-			row.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+			row.setBorder(new EmptyBorder(4, 6, 4, 6));
 			row.add(text(q, Color.WHITE, INNER - 12));
-			row.add(label(state, state.endsWith("finished") ? GOOD : QUIET));
+			row.add(label(state, state.endsWith("finished") ? GOOD : QUIET, FIXED));
 			click(row, "Show the stops of this quest", e ->
 			{
 				tab = Tab.STOPS;
@@ -878,7 +812,7 @@ class PlannerRoutePanel extends PluginPanel
 	private class StopRow extends JPanel
 	{
 		private final int index;
-		private final JLabel head = label("", Color.WHITE);
+		private final JLabel head = label("", Color.WHITE, FIXED);
 		private final JPanel body = column();
 		private String words;
 		/** What the open stop shows; nothing is made again while this stays the same. Empty for a closed one. */
@@ -891,7 +825,7 @@ class PlannerRoutePanel extends PluginPanel
 			setAlignmentX(LEFT_ALIGNMENT);
 			setBackground(ColorScheme.DARKER_GRAY_COLOR);
 			setBorder(BorderFactory.createMatteBorder(0, 0, 3, 0, ColorScheme.DARK_GRAY_COLOR));
-			head.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+			head.setBorder(new EmptyBorder(4, 6, 4, 6));
 			click(head, "Open or close this stop", e ->
 			{
 				if (!open.remove(index))
@@ -899,10 +833,9 @@ class PlannerRoutePanel extends PluginPanel
 					open.add(index);
 				}
 				update();
-				PlannerRoutePanel.this.revalidate();
-				PlannerRoutePanel.this.repaint();
+				redraw();
 			});
-			body.setBorder(BorderFactory.createEmptyBorder(0, 6, 6, 6));
+			body.setBorder(new EmptyBorder(0, 6, 6, 6));
 			add(head, BorderLayout.NORTH);
 		}
 
@@ -914,7 +847,7 @@ class PlannerRoutePanel extends PluginPanel
 				StringBuilder b = new StringBuilder(s.n + " " + s.place + " " + s.area);
 				for (int i = view.route.firstLine(index); i < view.route.endLine(index); i++)
 				{
-					b.append(' ').append(view.route.lines.get(i).title).append(' ').append(view.route.lines.get(i).text);
+					b.append(' ').append(view.route.line(i).title).append(' ').append(view.route.line(i).text);
 				}
 				words = b.toString().toLowerCase(Locale.ENGLISH);
 			}
@@ -960,13 +893,13 @@ class PlannerRoutePanel extends PluginPanel
 		{
 			if (!s.area.isEmpty() && !s.area.equals(s.place))
 			{
-				body.add(label(s.area, QUIET));
+				body.add(label(s.area, QUIET, FIXED));
 			}
 			String title = null;
 			for (int i = view.route.firstLine(index); i < view.route.endLine(index); i++)
 			{
-				Line l = view.route.lines.get(i);
-				String heading = l.kind == Line.Kind.TRAIN ? s.visits.get(l.visit).quest : l.title;
+				Line l = view.route.line(i);
+				String heading = l.isTraining() ? s.visits.get(l.visit).quest : l.title;
 				if (!heading.equals(title))
 				{
 					title = heading;
@@ -995,7 +928,7 @@ class PlannerRoutePanel extends PluginPanel
 			boolean here = i == view.at;
 			String sign = tick == Tracker.Tick.DONE ? "[x] " : tick == Tracker.Tick.SKIPPED ? "[-] " : here ? "[>] " : "[ ] ";
 			JTextArea t = text(sign + view.words(i) + view.diary(i), here ? GOOD : tick == Tracker.Tick.OPEN ? Color.WHITE : ColorScheme.MEDIUM_GRAY_COLOR, INNER - 12);
-			t.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+			t.setBorder(new EmptyBorder(2, 0, 2, 0));
 			if (here)
 			{
 				mark = t;
@@ -1005,7 +938,7 @@ class PlannerRoutePanel extends PluginPanel
 				JPopupMenu menu = new JPopupMenu();
 				menu.add(item("Go to this step", () -> actions.jump(i)));
 				menu.add(item(tick == Tracker.Tick.OPEN ? "Mark as done" : "Mark as not done", () -> actions.toggle(i)));
-				if (l.kind == Line.Kind.STEP && l.step != null)
+				if (l.isStep() && l.step != null)
 				{
 					menu.add(item("I am here: the earlier steps of this quest are done", () -> actions.here(i)));
 				}
@@ -1118,111 +1051,18 @@ class PlannerRoutePanel extends PluginPanel
 
 	private static JComponent row(JButton... all)
 	{
-		JPanel p = new JPanel(new GridLayout(1, all.length, 3, 0));
-		p.setOpaque(false);
-		p.setAlignmentX(LEFT_ALIGNMENT);
+		JPanel p = panel(new GridLayout(1, all.length, 3, 0));
 		for (JButton b : all)
 		{
 			p.add(b);
 		}
-		p.setMaximumSize(new Dimension(Integer.MAX_VALUE, HIGH));
-		return p;
+		return high(p, HIGH);
 	}
 
 	private static JComponent wide(JButton b)
 	{
 		b.setAlignmentX(LEFT_ALIGNMENT);
-		b.setMaximumSize(new Dimension(Integer.MAX_VALUE, b.getPreferredSize().height));
-		return b;
-	}
-
-	private static JPanel column()
-	{
-		JPanel p = new JPanel();
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		p.setOpaque(false);
-		p.setAlignmentX(LEFT_ALIGNMENT);
-		return p;
-	}
-
-	private static Component gap(int height)
-	{
-		return Box.createRigidArea(new Dimension(0, height));
-	}
-
-	/** One line: what does not fit ends in three dots. Never reads the words as HTML: they can come from the clipboard. */
-	private static JLabel label(String words, Color colour)
-	{
-		JLabel l = new JLabel()
-		{
-			@Override
-			public Dimension getPreferredSize()
-			{
-				Dimension d = super.getPreferredSize();
-				return new Dimension(Math.min(d.width, FIXED), d.height);
-			}
-
-			@Override
-			public Dimension getMinimumSize()
-			{
-				return getPreferredSize();
-			}
-
-			@Override
-			public Dimension getMaximumSize()
-			{
-				return getPreferredSize();
-			}
-		};
-		l.putClientProperty("html.disable", Boolean.TRUE);
-		l.setText(words);
-		l.setForeground(colour);
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setAlignmentX(LEFT_ALIGNMENT);
-		return l;
-	}
-
-	/** Plain text that wraps, as tall as its words need. */
-	private static JTextArea text(String words, Color colour, int width)
-	{
-		JTextArea t = new JTextArea(words)
-		{
-			@Override
-			public Dimension getPreferredSize()
-			{
-				View v = getUI().getRootView(this);
-				v.setSize(width, Integer.MAX_VALUE);
-				return new Dimension(width, (int) Math.ceil(v.getPreferredSpan(View.Y_AXIS)) + getInsets().top + getInsets().bottom);
-			}
-
-			@Override
-			public Dimension getMinimumSize()
-			{
-				return getPreferredSize();
-			}
-
-			@Override
-			public Dimension getMaximumSize()
-			{
-				return getPreferredSize();
-			}
-
-			/** A text area asks to be scrolled to its caret each time its words are set, a moment later. These never do: only the panel moves the list. */
-			@Override
-			public void scrollRectToVisible(Rectangle caret)
-			{
-			}
-		};
-		t.setLineWrap(true);
-		t.setWrapStyleWord(true);
-		t.setEditable(false);
-		t.setFocusable(false);
-		t.setOpaque(false);
-		t.setBorder(null);
-		t.setForeground(colour);
-		t.setFont(FontManager.getRunescapeSmallFont().deriveFont(Font.PLAIN));
-		t.setAlignmentX(LEFT_ALIGNMENT);
-		return t;
+		return high(b, b.getPreferredSize().height);
 	}
 
 	/** What scrolls. It is as wide as the room it gets, so nothing asks for a bar to the side: a long line wraps or is cut. */

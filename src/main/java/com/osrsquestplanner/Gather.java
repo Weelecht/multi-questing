@@ -1,9 +1,8 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import java.util.*;
 import java.util.function.ToIntFunction;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Steps whose only work is to collect a known number of a thing, such as the three goblin mails of Goblin Diplomacy. Such a step is
@@ -18,6 +17,7 @@ import java.util.function.ToIntFunction;
 final class Gather
 {
 	/** One thing to gather, as the game shows it now. */
+	@RequiredArgsConstructor
 	static final class Count
 	{
 		final String name;
@@ -26,14 +26,6 @@ final class Gather
 		final int carried;
 		/** The same with what is in the bank as it was last seen, and as notes. */
 		final int owned;
-
-		Count(String name, int quantity, int carried, int owned)
-		{
-			this.name = name;
-			this.quantity = quantity;
-			this.carried = carried;
-			this.owned = Math.max(carried, owned);
-		}
 
 		boolean done()
 		{
@@ -64,7 +56,7 @@ final class Gather
 
 	private static List<Guide.Gathered> of(Guide.Step s)
 	{
-		return s == null || s.gather == null ? Collections.<Guide.Gathered>emptyList() : s.gather;
+		return s == null ? List.of() : s.gather;
 	}
 
 	/** Whether this step only gathers something. */
@@ -129,8 +121,8 @@ final class Gather
 		List<String> seen = new ArrayList<>();
 		for (int i = Math.max(0, from); i < Math.min(end, route.lines.size()); i++)
 		{
-			Line l = route.lines.get(i);
-			if (l.kind != Line.Kind.STEP)
+			Line l = route.line(i);
+			if (!l.isStep())
 			{
 				continue;
 			}
@@ -141,7 +133,8 @@ final class Gather
 					continue;
 				}
 				seen.add(g.name);
-				out.add(new Count(g.name, g.quantity, count(g, facts::carried), facts.bankSeen() ? count(g, facts::owned) : 0));
+				int carried = count(g, facts::carried);
+				out.add(new Count(g.name, g.quantity, carried, facts.bankSeen() ? Math.max(carried, count(g, facts::owned)) : carried));
 			}
 		}
 		return out;

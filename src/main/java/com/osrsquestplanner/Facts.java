@@ -1,5 +1,7 @@
 package com.osrsquestplanner;
 
+import java.util.*;
+
 /** What the game shows at this moment. */
 interface Facts
 {
@@ -118,7 +120,7 @@ interface Facts
 	}
 
 	/** What a plugin keeps in RuneLite's settings; forAccount: in the part for this account. Empty: nothing is kept. Null: not known. */
-	default java.util.Optional<String> kept(String group, String key, boolean forAccount)
+	default Optional<String> kept(String group, String key, boolean forAccount)
 	{
 		return null;
 	}

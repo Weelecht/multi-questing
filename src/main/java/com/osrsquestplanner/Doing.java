@@ -1,9 +1,6 @@
 package com.osrsquestplanner;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Watches what the player does at the current step, to notice that it is done when the quest's number does not tell. Only what is certain
@@ -20,7 +17,7 @@ class Doing
 		/** Who speaks, or null. */
 		String speaker;
 		/** The answers to choose from. */
-		List<String> options = Collections.emptyList();
+		List<String> options = List.of();
 		/** The quest's number. */
 		int number;
 		/** What is carried, by its name in the game. */
@@ -157,7 +154,7 @@ class Doing
 
 	private String get(Sight s)
 	{
-		for (Map.Entry<String, Integer> e : s.carried.entrySet())
+		for (var e : s.carried.entrySet())
 		{
 			int asks = deed.asks(e.getKey());
 			if (asks > 0 && e.getValue() - (deed.fresh ? start.getOrDefault(e.getKey(), 0) : 0) >= asks)
@@ -170,7 +167,7 @@ class Doing
 
 	private String use(Sight s)
 	{
-		for (Map.Entry<String, Integer> e : most.entrySet())
+		for (var e : most.entrySet())
 		{
 			int left = s.carried.getOrDefault(e.getKey(), 0);
 			if (s.puttingAway)

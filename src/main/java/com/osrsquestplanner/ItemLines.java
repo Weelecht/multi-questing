@@ -1,7 +1,6 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 /**
  * What the box says about the pack: at most two lines, and only at a bank or when the room runs out. Nothing that the bank step, the
@@ -15,7 +14,7 @@ final class ItemLines
 
 	static List<Needs.Say> box(Shown s)
 	{
-		return s == null ? new ArrayList<>() : box(s.stock, s.line != null && s.line.kind == Line.Kind.BANK && !s.ahead.put.isEmpty());
+		return s == null ? new ArrayList<>() : box(s.stock, s.line != null && s.line.isBank() && !s.ahead.put.isEmpty());
 	}
 
 	/** planPuts: the bank step in the box names what to put away itself. */

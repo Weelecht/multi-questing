@@ -1,18 +1,16 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import com.google.common.primitives.Ints;
+import java.util.*;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The coins to have with you for the lines up to the next stop with a bank: what the shops ask for the things that are still missing, the fares,
  * the fees, and what a quest takes. What comes in on the way is never counted: nobody is told to rely on coins they do not have yet.
  * Other things a shop takes, such as Tokkul, are counted by their own name. No RuneLite in here, so it can be tested without the game.
  */
+@RequiredArgsConstructor
 final class Coins
 {
 	static final String COINS = "Coins";
@@ -29,30 +27,21 @@ final class Coins
 	static final Coins NOTHING = new Coins(Collections.emptyMap(), Collections.emptyList());
 
 	/** One thing that takes coins. */
+	@RequiredArgsConstructor
 	static final class Part
 	{
 		final String what;
 		final long coins;
-
-		Part(String what, long coins)
-		{
-			this.what = what;
-			this.coins = coins;
-		}
 	}
 
 	/** Everything that is paid in one kind of money. */
+	@RequiredArgsConstructor
 	static final class Sum
 	{
 		/** "Coins", or the name of another item that a shop takes. */
 		final String coin;
 		final List<Part> parts = new ArrayList<>();
 		long need;
-
-		Sum(String coin)
-		{
-			this.coin = coin;
-		}
 
 		/** The need rounded up to a round figure, as it is said and marked. */
 		long about()
@@ -65,41 +54,23 @@ final class Coins
 		{
 			List<Part> sorted = new ArrayList<>(parts);
 			sorted.sort((a, b) -> Long.compare(b.coins, a.coins));
-			List<String> names = new ArrayList<>();
-			for (Part p : sorted)
-			{
-				if (names.size() < NAMED && !names.contains(p.what))
-				{
-					names.add(p.what);
-				}
-			}
+			List<String> names = sorted.stream().map(p -> p.what).distinct().limit(NAMED).collect(Collectors.toList());
 			return String.join(", ", names) + (parts.size() > names.size() ? " and more" : "");
 		}
 	}
 
 	/** The line for the box. quiet: nothing to do, only to know. */
+	@RequiredArgsConstructor
 	static final class Say
 	{
 		final String text;
 		final boolean quiet;
-
-		Say(String text, boolean quiet)
-		{
-			this.text = text;
-			this.quiet = quiet;
-		}
 	}
 
 	/** By the kind of money, coins first when there are any. */
 	final Map<String, Sum> sums;
 	/** Things to buy whose price the route does not say. */
 	final List<String> unpriced;
-
-	private Coins(Map<String, Sum> sums, List<String> unpriced)
-	{
-		this.sums = Collections.unmodifiableMap(sums);
-		this.unpriced = Collections.unmodifiableList(unpriced);
-	}
 
 	/** The exact count for one kind of money, 0 when nothing is paid in it. */
 	long need(String coin)
@@ -127,7 +98,7 @@ final class Coins
 		Map<String, Integer> spare = new HashMap<>();
 		// Nothing is bought for what is made already: see Made.
 		Made made = Made.of(r, Needs.have(bag));
-		for (int s = r.lines.get(from).stop; s < r.stops() && r.firstLine(s) <= end; s++)
+		for (int s = r.line(from).stop; s < r.stops() && r.firstLine(s) <= end; s++)
 		{
 			RouteFile.Stop stop = r.file.stops.get(s);
 			int first = r.firstLine(s);
@@ -135,10 +106,10 @@ final class Coins
 			boolean open = false;
 			for (int i = first; i <= last; i++)
 			{
-				Line l = r.lines.get(i);
-				boolean todo = i >= from && t.tick(i) == Tracker.Tick.OPEN;
+				Line l = r.line(i);
+				boolean todo = i >= from && t.isOpen(i);
 				open |= todo;
-				if (l.kind != Line.Kind.PICKUP)
+				if (!l.isPickup())
 				{
 					continue;
 				}
@@ -163,7 +134,7 @@ final class Coins
 				String coin = p.coin == null || p.coin.isEmpty() ? COINS : p.coin;
 				add(sums, coin, (missing > 1 ? missing + " " : "") + l.item, cost(p.price, missing, l.seller == null || l.seller.rise == null ? RISE : l.seller.rise));
 			}
-			boolean journey = first >= from && t.tick(first) == Tracker.Tick.OPEN;
+			boolean journey = first >= from && t.isOpen(first);
 			for (RouteFile.Pay p : stop.pay)
 			{
 				boolean counts;
@@ -195,11 +166,11 @@ final class Coins
 		boolean any = false;
 		for (int i = first; i <= end; i++)
 		{
-			Line l = r.lines.get(i);
-			if (l.kind == Line.Kind.STEP && l.title.equalsIgnoreCase(quest))
+			Line l = r.line(i);
+			if (l.isStep() && l.title.equalsIgnoreCase(quest))
 			{
 				any = true;
-				if (i >= from && i <= last && t.tick(i) == Tracker.Tick.OPEN)
+				if (i >= from && i <= last && t.isOpen(i))
 				{
 					return true;
 				}
@@ -228,7 +199,7 @@ final class Coins
 		{
 			// A route that says how many to own counts the bank; an older one only what is carried.
 			int have = l.stock > 0 ? bag.owned(l.has()) : bag.carried(l.has());
-			for (Map.Entry<Integer, ShopList.Pack> e : Packs.ALL.entrySet())
+			for (var e : Packs.ALL.entrySet())
 			{
 				if (has(l.ids, e.getValue().item))
 				{
@@ -359,13 +330,6 @@ final class Coins
 
 	private static boolean has(int[] ids, int id)
 	{
-		for (int i : ids)
-		{
-			if (i == id)
-			{
-				return true;
-			}
-		}
-		return false;
+		return Ints.contains(ids, id);
 	}
 }

@@ -1,28 +1,19 @@
 package com.osrsquestplanner;
 
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Graphics2D;
-import java.awt.Polygon;
+import java.awt.*;
 import javax.inject.Inject;
-import net.runelite.api.Client;
-import net.runelite.api.NPC;
-import net.runelite.api.Perspective;
+import net.runelite.api.*;
 import net.runelite.api.Point;
-import net.runelite.api.TileObject;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.client.ui.FontManager;
-import net.runelite.client.ui.overlay.Overlay;
-import net.runelite.client.ui.overlay.OverlayLayer;
-import net.runelite.client.ui.overlay.OverlayPosition;
-import net.runelite.client.ui.overlay.OverlayUtil;
+import net.runelite.client.ui.overlay.*;
 import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 
 /**
  * The blue mark where a quest of the plan starts, with a small word such as "Start: Rune Mysteries". Also while Quest Helper marks the
  * same person: this overlay is drawn before Quest Helper's, and wider, so that its outline lies inside ours and both can be read.
  */
-class StartOverlay extends Overlay
+class StartOverlay extends Drawing
 {
 	/** As wide as the present target, and a little more so that it stands out. */
 	static final int WIDTH = 3;
@@ -30,23 +21,15 @@ class StartOverlay extends Overlay
 	static final int AROUND = 3;
 	private static final int ABOVE = 40;
 
-	private final Client client;
-	private final PlannerRoutePlugin plugin;
-	private final PlannerRouteConfig config;
 	private final ModelOutlineRenderer outlines;
 	private final Starts starts;
 
 	@Inject
 	StartOverlay(Client client, PlannerRoutePlugin plugin, PlannerRouteConfig config, ModelOutlineRenderer outlines, Starts starts)
 	{
-		super(plugin);
-		this.client = client;
-		this.plugin = plugin;
-		this.config = config;
+		super(client, plugin, config, OverlayLayer.ABOVE_SCENE);
 		this.outlines = outlines;
 		this.starts = starts;
-		setPosition(OverlayPosition.DYNAMIC);
-		setLayer(OverlayLayer.ABOVE_SCENE);
 		// Of the marks in the world the one with the lowest priority is drawn first. Quest Helper's has the usual one, so it comes after this.
 		setPriority(Overlay.PRIORITY_LOW);
 	}

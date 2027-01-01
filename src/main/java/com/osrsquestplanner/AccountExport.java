@@ -1,31 +1,13 @@
 package com.osrsquestplanner;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
+import com.google.gson.*;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.*;
 import java.util.function.Function;
 import javax.inject.Inject;
-import net.runelite.api.Client;
-import net.runelite.api.EnumComposition;
-import net.runelite.api.EnumID;
-import net.runelite.api.GameState;
-import net.runelite.api.ItemContainer;
-import net.runelite.api.Player;
-import net.runelite.api.Quest;
-import net.runelite.api.QuestState;
-import net.runelite.api.Skill;
-import net.runelite.api.WorldType;
-import net.runelite.api.WorldView;
+import lombok.RequiredArgsConstructor;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
@@ -72,6 +54,7 @@ class AccountExport
 	}
 
 	/** The text, and how much is in it: only these numbers go to the log. */
+	@RequiredArgsConstructor
 	static class Copy
 	{
 		final String text;
@@ -80,15 +63,6 @@ class AccountExport
 		final int diaryTasks;
 		/** -1 without a bank. */
 		final int bank;
-
-		private Copy(String text, int quests, int skills, int diaryTasks, int bank)
-		{
-			this.text = text;
-			this.quests = quests;
-			this.skills = skills;
-			this.diaryTasks = diaryTasks;
-			this.bank = bank;
-		}
 	}
 
 	private final Client client;
@@ -284,9 +258,9 @@ class AccountExport
 			}
 			for (Guide.Step s : q.all())
 			{
-				for (java.util.List<Guide.Test> all : QuestProgress.proofs(s))
+				for (List<Guide.Test> all : QuestProgress.proofs(s))
 				{
-					for (Guide.Test t : all == null ? java.util.Collections.<Guide.Test>emptyList() : all)
+					for (Guide.Test t : all == null ? Collections.<Guide.Test>emptyList() : all)
 					{
 						if (t != null && t.b != null)
 						{
@@ -363,17 +337,17 @@ class AccountExport
 	{
 		if (diaries == null)
 		{
-			try (InputStream in = AccountExport.class.getResourceAsStream(FILE))
+			try
 			{
-				if (in == null)
-				{
-					throw new IllegalStateException("A file is missing from the plugin. Build the plugin again.");
-				}
-				diaries = gson.fromJson(new InputStreamReader(in, StandardCharsets.UTF_8), Diaries.class);
+				diaries = Resources.read(gson, FILE, Diaries.class);
 			}
 			catch (IOException | JsonParseException e)
 			{
 				throw new IllegalStateException("A file in the plugin is damaged. Build the plugin again.", e);
+			}
+			if (diaries == null)
+			{
+				throw new IllegalStateException("A file is missing from the plugin. Build the plugin again.");
 			}
 		}
 		return diaries;

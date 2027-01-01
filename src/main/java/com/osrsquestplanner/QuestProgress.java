@@ -55,7 +55,7 @@ final class QuestProgress
 	/** The further signs of a step; none for a step that was not read from the plugin's own file. */
 	static List<List<Guide.Test>> proofs(Guide.Step s)
 	{
-		return s == null || s.proof == null ? java.util.Collections.<List<Guide.Test>>emptyList() : s.proof;
+		return s == null ? List.of() : s.proof;
 	}
 
 	/** Whether the game's numbers show that this one step is over: the quest's own number, or one of the further signs of the step. */
@@ -69,7 +69,7 @@ final class QuestProgress
 		{
 			return true;
 		}
-		for (List<Guide.Test> all : proofs(s))
+		for (var all : proofs(s))
 		{
 			if (all != null && !all.isEmpty() && all.stream().allMatch(t -> holds(t, facts)))
 			{
@@ -125,7 +125,7 @@ final class QuestProgress
 
 	static Known stepDone(Line l, Facts facts)
 	{
-		if (l.kind != Line.Kind.STEP || l.quest == null)
+		if (!l.isStep() || l.quest == null)
 		{
 			return Known.UNKNOWN;
 		}
@@ -155,8 +155,8 @@ final class QuestProgress
 	 */
 	static Known partDone(Route route, int line, Facts facts)
 	{
-		Line from = route.lines.get(line);
-		if (from.kind != Line.Kind.STEP)
+		Line from = route.line(line);
+		if (!from.isStep())
 		{
 			return Known.UNKNOWN;
 		}
@@ -169,7 +169,7 @@ final class QuestProgress
 		Line last = null;
 		for (int i = line; i < end; i++)
 		{
-			Line l = route.lines.get(i);
+			Line l = route.line(i);
 			each &= stepProven(l, facts);
 			last = l.step != null ? l : last;
 		}
@@ -187,15 +187,15 @@ final class QuestProgress
 	 */
 	static int over(Route route, int line, Facts facts)
 	{
-		Line from = route.lines.get(line);
-		if (from.kind != Line.Kind.STEP)
+		Line from = route.line(line);
+		if (!from.isStep())
 		{
 			return line;
 		}
 		int end = route.endOfRun(line);
 		for (int i = end - 1; i >= line; i--)
 		{
-			Line l = route.lines.get(i);
+			Line l = route.line(i);
 			if (l.quest != null && (finished(l.quest, facts) || byNumber(l.quest, l.step, facts)))
 			{
 				return i + 1;
@@ -207,12 +207,12 @@ final class QuestProgress
 	/** Whether the number says that this part is probably over, without proving it. */
 	static boolean probablyOver(Route route, int line, Facts facts)
 	{
-		Line from = route.lines.get(line);
-		if (from.kind != Line.Kind.STEP)
+		Line from = route.line(line);
+		if (!from.isStep())
 		{
 			return false;
 		}
-		Line last = route.lines.get(route.endOfRun(line) - 1);
+		Line last = route.line(route.endOfRun(line) - 1);
 		return last.step != null && last.quest != null && last.step.hint > 0 && number(last.quest, facts) >= last.step.hint;
 	}
 
@@ -223,7 +223,7 @@ final class QuestProgress
 		int sure = over(route, route.startOfRun(line), facts);
 		for (int i = Math.max(sure, route.startOfRun(line)); i < end; i++)
 		{
-			if (!stepProven(route.lines.get(i), facts))
+			if (!stepProven(route.line(i), facts))
 			{
 				return i;
 			}
@@ -243,7 +243,7 @@ final class QuestProgress
 	 */
 	static String note(Line l, Facts facts)
 	{
-		if (l == null || l.kind != Line.Kind.STEP || l.quest == null || l.step == null || !underWay(l.quest, facts) || shown(l.quest, l.step, facts))
+		if (l == null || !l.isStep() || l.quest == null || l.step == null || !underWay(l.quest, facts) || shown(l.quest, l.step, facts))
 		{
 			return null;
 		}

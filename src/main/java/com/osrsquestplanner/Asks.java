@@ -1,10 +1,7 @@
 package com.osrsquestplanner;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
-import java.util.List;
-import java.util.Objects;
+import java.util.*;
+import lombok.RequiredArgsConstructor;
 
 /**
  * What we asked Quest Helper to show and what came back: the last few requests in plain words, for finding faults. In here are only
@@ -19,6 +16,7 @@ class Asks
 	static final String HEAD = "Multi questing and Quest Helper, the last requests (newest last):";
 
 	/** How a request came about. */
+	@RequiredArgsConstructor
 	enum Way
 	{
 		/** The plan came to a quest, or a request was repeated. */
@@ -27,11 +25,6 @@ class Asks
 		BUTTON("Switch pressed");
 
 		final String words;
-
-		Way(String words)
-		{
-			this.words = words;
-		}
 	}
 
 	private static class Entry

@@ -1,17 +1,13 @@
 package com.osrsquestplanner;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 import java.util.function.ToIntFunction;
-import net.runelite.api.Client;
-import net.runelite.api.Item;
-import net.runelite.api.ItemContainer;
-import net.runelite.api.Skill;
+import lombok.RequiredArgsConstructor;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InventoryID;
 
 /** Everything a teleport can ask about, as the game shows it at this moment. Nothing is assumed: what is not seen is not there. */
+@RequiredArgsConstructor
 final class Kit
 {
 	/** The inventory under the game's own numbers. A note has another number than its item and so counts for nothing. */
@@ -26,21 +22,11 @@ final class Kit
 	/** The level as it is now, with a boost or a drain: that is what a spell goes by. */
 	final ToIntFunction<String> level;
 
-	Kit(Map<Integer, Integer> bag, Map<Integer, Integer> worn, Map<Integer, Integer> pouch, Map<Integer, Integer> bank, Facts facts, ToIntFunction<String> level)
-	{
-		this.bag = bag;
-		this.worn = worn;
-		this.pouch = pouch;
-		this.bank = bank;
-		this.facts = facts;
-		this.level = level;
-	}
-
 	/** On the client thread. memory: what the plugin remembers of the bank. */
 	static Kit of(Client client, Facts facts, Bag memory)
 	{
 		Map<Integer, Integer> bag = items(client.getItemContainer(InventoryID.INV));
-		return new Kit(bag, items(client.getItemContainer(InventoryID.WORN)), Pouch.in(bag) ? Pouch.runes(client) : Collections.emptyMap(), memory.bank(), facts, skill ->
+		return new Kit(bag, items(client.getItemContainer(InventoryID.WORN)), Pouch.in(bag) ? Pouch.runes(client) : Map.of(), memory.bank(), facts, skill ->
 		{
 			try
 			{

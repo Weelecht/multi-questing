@@ -1,16 +1,7 @@
 package com.osrsquestplanner;
 
 import com.google.gson.Gson;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
 /**
  * What each teleport needs: teleports.json beside guide.json, made by runelite/scripts/plugin-teleports.mjs from the tables of Shortest Path
@@ -108,20 +99,13 @@ final class Teleports
 	Teleports(Gson gson)
 	{
 		File f = null;
-		try (InputStream in = Teleports.class.getResourceAsStream(FILE))
+		try
 		{
-			if (in != null)
-			{
-				try (Reader r = new InputStreamReader(in, StandardCharsets.UTF_8))
-				{
-					f = gson.fromJson(r, File.class);
-				}
-			}
+			f = Resources.read(gson, FILE, File.class);
 		}
 		catch (Exception e)
 		{
 			// Without the table no teleport gets a word: the box is as it was before.
-			f = null;
 		}
 		if (f == null || !FORMAT.equals(f.format) || f.teleports == null)
 		{
@@ -157,11 +141,11 @@ final class Teleports
 			}
 			for (Way w : e.ways)
 			{
-				w.parts = w.parts == null ? Collections.emptyList() : w.parts;
-				w.skills = w.skills == null ? Collections.emptyMap() : w.skills;
-				w.quests = w.quests == null ? Collections.emptyList() : w.quests;
-				w.varbits = w.varbits == null ? Collections.emptyList() : w.varbits;
-				w.varps = w.varps == null ? Collections.emptyList() : w.varps;
+				w.parts = w.parts == null ? List.of() : w.parts;
+				w.skills = w.skills == null ? Map.of() : w.skills;
+				w.quests = w.quests == null ? List.of() : w.quests;
+				w.varbits = w.varbits == null ? List.of() : w.varbits;
+				w.varps = w.varps == null ? List.of() : w.varps;
 				for (Part p : w.parts)
 				{
 					p.ids = p.ids == null ? NONE : p.ids;
@@ -211,7 +195,7 @@ final class Teleports
 			}
 			n = n.substring(0, open).trim();
 		}
-		return Collections.emptyList();
+		return List.of();
 	}
 
 	/** "teleport" for one with ways, "ring" for a fairy ring, "free" or "other" for the rest that the planner knows, null for a name nobody knows. */
@@ -224,7 +208,7 @@ final class Teleports
 		String k = key(name);
 		String best = null;
 		int longest = 0;
-		for (Map.Entry<String, String> e : kinds.entrySet())
+		for (var e : kinds.entrySet())
 		{
 			if (e.getKey().length() > longest && k.startsWith(e.getKey()))
 			{
